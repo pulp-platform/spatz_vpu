@@ -277,21 +277,25 @@ module spatz_controller
     assign decoder_rsp_illegal   = decoder_rsp_valid && decoder_rsp.instr_illegal;
   `endif
 
-  // One element wide instruction buffer
-  fall_through_register #(
-    .T(spatz_req_t)
-  ) i_req_buffer (
-    .clk_i     (clk_i                                                          ),
-    .rst_ni    (rst_ni                                                         ),
-    .clr_i     (1'b0                                                           ),
-    .testmode_i(1'b0                                                           ),
-    .ready_o   (req_buffer_ready                                               ),
-    .valid_o   (req_buffer_valid                                               ),
-    .data_i    (decoder_rsp.spatz_req                                          ),
-    .valid_i   (decoder_rsp_valid && !decoder_rsp_illegal && issue_rsp_o.accept),
-    .data_o    (buffer_spatz_req                                               ),
-    .ready_i   (req_buffer_pop                                                 )
-  );
+  // One element wide instruction buffer (fall-through).
+  // The bypass mux is selected by the registered fill state only, so the data
+  // path does not depend on the push condition (decoder illegal + vill/accept).
+  logic       req_buffer_full_q, req_buffer_full_d;
+  logic       req_buffer_push;
+  spatz_req_t req_buffer_data_q;
+
+  assign req_buffer_push  = decoder_rsp_valid && !decoder_rsp_illegal && issue_rsp_o.accept && !req_buffer_full_q;
+  assign req_buffer_ready = !req_buffer_full_q;
+  assign req_buffer_valid = req_buffer_full_q || req_buffer_push;
+  assign buffer_spatz_req = req_buffer_full_q ? req_buffer_data_q : decoder_rsp.spatz_req;
+
+  always_comb begin : proc_req_buffer
+    req_buffer_full_d = req_buffer_full_q;
+    if (req_buffer_push && !req_buffer_pop)       req_buffer_full_d = 1'b1;
+    else if (req_buffer_full_q && req_buffer_pop) req_buffer_full_d = 1'b0;
+  end
+  `FF (req_buffer_full_q, req_buffer_full_d, 1'b0)
+  `FFL(req_buffer_data_q, decoder_rsp.spatz_req, req_buffer_push && !req_buffer_pop, '0)
 
   // vl != 0 as seen by the issue guards, independent of spatz_req_valid:
   // in every branch of ex_issue the issued vl is zero only if vl_q is zero (scalar ops force vl = 1)
