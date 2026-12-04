@@ -520,35 +520,40 @@ module spatz_vfu
 
   // Valid bytes in current VRF word
   logic [$clog2(MAXVL*8+1)-1:0] remaining_bytes;
-  logic [$clog2(VRFWordBWidth+1)-1:0] valid_bytes_rd, valid_bytes_wr;
-  logic [VRFWordWidth-1:0] tail_mask;
+  logic [$clog2(VRFWordBWidth+1)-1:0] valid_bytes_rd, valid_bytes_rd_w, valid_bytes_wr;
+  logic [VRFWordWidth-1:0] tail_mask, tail_mask_w;
   vew_e src_vsew;
-  logic [$clog2(MAXVL*8+1)-1:0] rem_rd, rem_wr;
+  logic [$clog2(MAXVL*8+1)-1:0] rem_rd, rem_wr, rem_rd_w;
 
   always_comb begin: proc_tail_mask
     src_vsew = vew_e'(spatz_req.vtype.vsew + spatz_req.op_arith.is_narrowing);
 
     // Read side: source-width bytes
-    if ((spatz_req.op_arith.widen_vs1 || spatz_req.op_arith.widen_vs2) && widening_upper_q) begin
-      rem_rd = (vl_q < spatz_req.vl) ? (VRFWordBWidth/2 + ((spatz_req.vl - vl_q) << src_vsew)) : '0;
-    end else begin
-      rem_rd = (vl_q < spatz_req.vl) ? ((spatz_req.vl - vl_q) << src_vsew) : '0;
-    end
+    rem_rd = (vl_q < spatz_req.vl) ? ((spatz_req.vl - vl_q) << src_vsew) : '0;
     valid_bytes_rd = (rem_rd >= VRFWordBWidth) ? ($bits(valid_bytes_rd))'(VRFWordBWidth) : rem_rd[$bits(valid_bytes_rd)-1:0];
+
+    // Read side, widened (narrow) sources: vl counts 2x elements -> halve the rem_rd
+    rem_rd_w = (vl_q < spatz_req.vl) ? (((spatz_req.vl - vl_q) >> 1) << spatz_req.vtype.vsew) : '0;
+    valid_bytes_rd_w = (rem_rd_w >= VRFWordBWidth) ? ($bits(valid_bytes_rd_w))'(VRFWordBWidth) : rem_rd_w[$bits(valid_bytes_rd_w)-1:0];
 
     // Write side: dest-width bytes
     rem_wr = (vl_q < spatz_req.vl) ? ((spatz_req.vl - vl_q) << spatz_req.vtype.vsew) : '0;
     valid_bytes_wr = (rem_wr >= VRFWordBWidth) ? ($bits(valid_bytes_wr))'(VRFWordBWidth) : rem_wr[$bits(valid_bytes_wr)-1:0];
 
-    for (int b = 0; b < VRFWordBWidth; b++)
+    for (int b = 0; b < VRFWordBWidth; b++) begin
       tail_mask[b*8 +: 8] = (b < valid_bytes_rd) ? 8'hFF : 8'h00;
+      tail_mask_w[b*8 +: 8] = (b < valid_bytes_rd_w) ? 8'hFF : 8'h00;
+    end
+    // Widening reads each source word twice: the upper pass uses the upper half
+    if (widening_upper_q)
+      tail_mask_w = tail_mask_w << (VRFWordWidth/2);
   end: proc_tail_mask
 
   // apply mask to read data
   vrf_data_t [2:0] vrf_rdata_masked;
-  for (genvar i = 0; i < 3; i++) begin: gen_data_mask
-    assign vrf_rdata_masked[i] = vrf_rdata_i[i] & tail_mask;
-  end: gen_data_mask
+  assign vrf_rdata_masked[0] = vrf_rdata_i[0] & (spatz_req.op_arith.widen_vs2 ? tail_mask_w : tail_mask);
+  assign vrf_rdata_masked[1] = vrf_rdata_i[1] & (spatz_req.op_arith.widen_vs1 ? tail_mask_w : tail_mask);
+  assign vrf_rdata_masked[2] = vrf_rdata_i[2] & tail_mask;
 
   // Operands and result signals
   logic [N_FU*ELEN-1:0]  operand1, operand2, operand3;
