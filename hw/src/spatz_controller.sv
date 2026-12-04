@@ -277,26 +277,37 @@ module spatz_controller
     assign decoder_rsp_illegal   = decoder_rsp_valid && decoder_rsp.instr_illegal;
   `endif
 
-  // One element wide instruction buffer
-  fall_through_register #(
-    .T(spatz_req_t)
-  ) i_req_buffer (
-    .clk_i     (clk_i                                    ),
-    .rst_ni    (rst_ni                                   ),
-    .clr_i     (1'b0                                     ),
-    .testmode_i(1'b0                                     ),
-    .ready_o   (req_buffer_ready                         ),
-    .valid_o   (req_buffer_valid                         ),
-    .data_i    (decoder_rsp.spatz_req                    ),
-    .valid_i   (decoder_rsp_valid && !decoder_rsp_illegal),
-    .data_o    (buffer_spatz_req                         ),
-    .ready_i   (req_buffer_pop                           )
-  );
+  // One element wide instruction buffer (fall-through).
+  // The bypass mux is selected by the registered fill state only, so the data
+  // path does not depend on the push condition (decoder illegal + vill/accept).
+  logic       req_buffer_full_q, req_buffer_full_d;
+  logic       req_buffer_push;
+  spatz_req_t req_buffer_data_q;
+
+  assign req_buffer_push  = decoder_rsp_valid && !decoder_rsp_illegal && issue_rsp_o.accept && !req_buffer_full_q;
+  assign req_buffer_ready = !req_buffer_full_q;
+  assign req_buffer_valid = req_buffer_full_q || req_buffer_push;
+  assign buffer_spatz_req = req_buffer_full_q ? req_buffer_data_q : decoder_rsp.spatz_req;
+
+  always_comb begin : proc_req_buffer
+    req_buffer_full_d = req_buffer_full_q;
+    if (req_buffer_push && !req_buffer_pop)       req_buffer_full_d = 1'b1;
+    else if (req_buffer_full_q && req_buffer_pop) req_buffer_full_d = 1'b0;
+  end
+  `FF (req_buffer_full_q, req_buffer_full_d, 1'b0)
+  `FFL(req_buffer_data_q, decoder_rsp.spatz_req, req_buffer_push && !req_buffer_pop, '0)
 
   // vl != 0 as seen by the issue guards, independent of spatz_req_valid:
   // in every branch of ex_issue the issued vl is zero only if vl_q is zero (scalar ops force vl = 1)
   logic issue_vl_nz;
-  assign issue_vl_nz = (vl_q != '0) || (buffer_spatz_req.op_arith.is_scalar && (buffer_spatz_req.ex_unit inside {VFU, SLD}));
+  assign issue_vl_nz = (vl_q != '0) ||
+                       (buffer_spatz_req.op_arith.is_scalar && (buffer_spatz_req.ex_unit inside {VFU, SLD})) ||
+                       (buffer_spatz_req.ex_unit == LSU && buffer_spatz_req.op inside {VLRE, VSR});
+
+  // LSU ops whose EMUL is LMUL itself rather than (EEW/SEW)*LMUL:
+  // indexed loads/stores (data EMUL = LMUL) and whole-register ops (EMUL = NREG, carried in vlmul)
+  logic emul_is_lmul;
+  assign emul_is_lmul = spatz_req.op inside {VLX, VLXE, VSXE, VLRE, VSR, VLM, VSM};
 
   ////////////////
   // Scoreboard //
@@ -433,8 +444,9 @@ module spatz_controller
     vd_span  = lmul_val;
 
     if (spatz_req.ex_unit == LSU) begin
-      if (spatz_req.op inside {VLX, VLXE, VSXE}) begin
+      if (emul_is_lmul) begin
         emul_val = lmul_val;
+        vd_span  = nf_fields * lmul_val;
       end else begin
         if (eew > sew)      emul_val = lmul_val << (eew - sew);
         else if (eew < sew) emul_val = (lmul_val >> (sew - eew)) == 0 ? 1 : (lmul_val >> (sew - eew));
@@ -744,7 +756,7 @@ module spatz_controller
           if (span_vd[v]) read_table_d[v][spatz_req.id] = 1'b1;
       end
       // tackling v0 RAW hazard
-      if ((spatz_req.ex_unit == LSU) ? !spatz_req.op_mem.vm : !spatz_req.op_arith.vm) begin
+      if ((spatz_req.ex_unit == LSU) ? (!spatz_req.op_mem.vm || spatz_req.op_arith.use_carry_borrow_in) : (!spatz_req.op_arith.vm || spatz_req.op_arith.use_carry_borrow_in)) begin
         scoreboard_d[spatz_req.id].deps[write_table_d[0].id] |= write_table_d[0].valid;
         read_table_d[0][spatz_req.id] = 1'b1;
       end
@@ -772,7 +784,7 @@ module spatz_controller
       seg_writer_d[spatz_req.id] = spatz_req.ex_unit == LSU && spatz_req.op_mem.is_load && (nf_fields > 1);
 
       // Is this a risky instruction which should not chain?
-      if (spatz_req.op inside {VSLIDEUP, VSLIDEDOWN, VLSE, VLSEG, VLXE, VSSE, VSSEG, VSXE})
+      if (spatz_req.op inside {VSLIDEUP, VSLIDEDOWN, VLSE, VLSEG, VLXE, VSSE, VSSEG, VSXE} || (vstart_q != '0))
         scoreboard_d[spatz_req.id].prevent_chaining = 1'b1;
 
       // Is this a narrowing or widening instruction?
@@ -816,11 +828,26 @@ module spatz_controller
   // Issuing //
   /////////////
 
+  // Running instructions
+  logic      [NrParallelInstructions-1:0] running_insn_d, running_insn_q;
+  spatz_id_t                              next_insn_id;
+  logic                                   running_insn_full;
+  `FF(running_insn_q, running_insn_d, '0)
+  logic                                   insn_shortcut_en;
+  spatz_id_t                              insn_shortcut_id;
+
   // Retire CSR instruction and write back result to main core.
   logic retire_csr;
 
   // Response channel to the core is ready
   logic rsp_ready_d;
+
+  // vxsat accesses must observe every older saturating instruction
+  logic vxsat_access;
+  assign vxsat_access = spatz_req.op == VCSR &&
+                        (spatz_req.op_csr.addr == riscv_instr::CSR_VXSAT ||
+                        spatz_req.op_cfg.write_vxsat || spatz_req.op_cfg.set_vxsat ||
+                        spatz_req.op_cfg.clear_vxsat);
 
   // We stall issuing a new instruction if the corresponding execution unit is
   // not ready yet. Or we have a change in LMUL, for which we need to let all the
@@ -832,7 +859,7 @@ module spatz_controller
   assign vfu_stall   = ~vfu_req_ready_i & (spatz_req.ex_unit == VFU);
   assign vlsu_stall  = ~vlsu_req_ready_i & (spatz_req.ex_unit == LSU);
   // The CSR response has no other backpressure
-  assign csr_stall   = ~rsp_ready_d & (spatz_req.ex_unit == CON);
+  assign csr_stall   = (~rsp_ready_d & (spatz_req.ex_unit == CON)) || (vxsat_access && |running_insn_q);
 `ifdef VENTAGLIO
   // VSLDU stalls only for true SLD-routed non-VTL ops (the VTL/VSLDU
   // shared-port arbiter routes use_vtl ops through ventaglio instead).
@@ -846,14 +873,6 @@ module spatz_controller
   assign vsldu_stall = ~vsldu_req_ready_i & (spatz_req.ex_unit == SLD);
   assign vtl_stall   = 1'b0;
 `endif
-
-  // Running instructions
-  logic      [NrParallelInstructions-1:0] running_insn_d, running_insn_q;
-  spatz_id_t                              next_insn_id;
-  logic                                   running_insn_full;
-  `FF(running_insn_q, running_insn_d, '0)
-  logic                                   insn_shortcut_en;
-  spatz_id_t                              insn_shortcut_id;
 
   find_first_one #(
     .WIDTH(NrParallelInstructions)
@@ -908,9 +927,13 @@ module spatz_controller
 
         LSU: begin
           // Overwrite vl and vstart in request (preserve vtype with vsew)
-          spatz_req.vtype.vlmul = vtype_q.vlmul;
           spatz_req.vl          = vl_q;
           spatz_req.vstart      = vstart_q;
+          if (spatz_req.op inside {VLRE, VSR}) begin
+            spatz_req.vl = vlen_t'((VLENB << spatz_req.vtype.vlmul[1:0]) >> int'(spatz_req.vtype.vsew));
+          end else if (!(spatz_req.op inside {VLRE, VSR, VLM, VSM})) begin
+            spatz_req.vtype.vlmul = vtype_q.vlmul;
+          end
           // The decoder's load/store branches set `op_vtl.old_vd = ls_vd`
           // unconditionally (the field stays defined regardless of
           // VENTAGLIO), but they comment out the direct `spatz_req.vd = ls_vd`
@@ -1010,10 +1033,11 @@ module spatz_controller
           end
         end
         LSU: begin
-          issue_rsp_o.loadstore = 1'b1;
-          if (vtype_q.vill) begin
+          if (vtype_q.vill && !(decoder_rsp.spatz_req.op inside {VLRE, VSR})) begin
             issue_rsp_o.accept = 1'b0;
             issue_rsp_o.exception = 1'b1;
+          end else begin
+            issue_rsp_o.loadstore = 1'b1;
           end
         end
         SLD: begin
@@ -1127,7 +1151,7 @@ module spatz_controller
     spatz_req_o = spatz_req;
     lmul_log2   = $signed({vtype_q.vlmul[2], vtype_q.vlmul});
 
-    if (spatz_req.ex_unit == LSU && !(spatz_req.op inside {VLX, VLXE, VSXE})) begin
+    if (spatz_req.ex_unit == LSU && !emul_is_lmul) begin
       emul_log2 = lmul_log2 + $signed({1'b0, spatz_req.vtype.vsew}) - $signed({1'b0, vtype_q.vsew});
       spatz_req_o.vtype.vlmul = rvv_pkg::vlmul_e'(emul_log2[2:0]);
     end
