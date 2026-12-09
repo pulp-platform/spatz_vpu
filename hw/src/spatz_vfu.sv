@@ -1380,18 +1380,14 @@ assign vfcmp_result_accepted = result_tag.is_cmp && &(result_valid | ~pending_re
     vreg_wdata = result_buf_valid_q ? result_buf_q : result;
 
     if (result_tag.narrowing) begin
-      unique case (MAXEW)
-        EW_64: begin
-          if (RVD)
-            for (int element = 0; element < N_FU; element++)
-              vreg_wdata[32*element + (N_FU * ELEN * result_tag.narrowing_upper / 2) +: 32] = result[64*element +: 32];
-        end
-        EW_32: begin
-          for (int element = 0; element < (MAXEW == EW_64 ? N_FU*2 : N_FU); element++)
-            vreg_wdata[16*element + (N_FU * ELEN * result_tag.narrowing_upper / 2) +: 16] = result[32*element +: 16];
-        end
-        default:;
-      endcase
+      if (MAXEW == EW_64) begin
+        if (RVD)
+          for (int element = 0; element < N_FU; element++)
+            vreg_wdata[32*element + (N_FU * ELEN * result_tag.narrowing_upper / 2) +: 32] = result[64*element +: 32];
+      end else if (MAXEW == EW_32) begin
+        for (int element = 0; element < N_FU; element++)
+          vreg_wdata[16*element + (N_FU * ELEN * result_tag.narrowing_upper / 2) +: 16] = result[32*element +: 16];
+      end
 
     end else if (result_tag.is_cmp) begin
       automatic logic v0_bit;
