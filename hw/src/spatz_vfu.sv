@@ -501,8 +501,8 @@ module spatz_vfu
       end
     end: gen_decoder
 
-  // Reduction registers
-  vrf_data_t [$clog2(N_FU)-1:0] reduction_q, reduction_d;
+  // Reduction registers: the datapath always uses exactly two, [0] and [1], whatever N_FU is
+  vrf_data_t [1:0] reduction_q, reduction_d;
   vrf_data_t reduction_vector_data, reduction_scalar_data;
   `FF(reduction_q, reduction_d, '0)
   elen_t reduction_neutral_value;
