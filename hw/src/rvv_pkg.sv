@@ -36,11 +36,12 @@ package rvv_pkg;
     vlmul_e vlmul;
   } vtype_t;
 
+  // New CSR fields for Zvw //
   typedef struct packed {
     logic [1 : 0] vxrm;
     logic [4 : 0] mulsft;
     logic [4 : 0] accsft;
-    logic [4 : 0] fsft; 
+    logic [4 : 0] fsft;
   } zvwtype_t;
 
   typedef struct packed {

@@ -148,8 +148,7 @@ module spatz_controller
 
       // Set new vstart if we have a VCSR instruction
       // that accesses the vstart register.
-      // Also set new Zvw fields here itself 
-      // so it becomes easy to access and change later on if needed
+      // This also sets the new fields for Zvw-Extension for VCSR and VNLCR
       if (spatz_req.op == VCSR) begin
         if (spatz_req.op_cfg.write_vstart) begin
           vstart_d = vlen_t'(spatz_req.rs1);

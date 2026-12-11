@@ -2111,7 +2111,7 @@ module spatz_decoder
             riscv_instr::CSR_VLENB,
             riscv_instr::CSR_VXSAT,
             riscv_instr::CSR_VXRM,
-            riscv_instr::CSR_VNLCR,
+            riscv_instr::CSR_VNLCR, // VNLCR will be accessed through Zicsr instructions
             riscv_instr::CSR_VCSR,
             riscv_instr::CSR_VTLREG,
             riscv_instr::CSR_VTLIDXW,

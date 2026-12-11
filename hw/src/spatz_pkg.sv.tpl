@@ -220,19 +220,18 @@ package spatz_pkg;
     logic write_vxrm;
     logic set_vxrm;
     logic clear_vxrm;
-    logic reset_vxrm;            // to some default value maybe? (remember to edit this after figuring out)
+
     logic write_mulsft;
     logic set_mulsft;
     logic clear_mulsft;
-    logic reset_mulsft;
+
     logic write_accsft;
     logic set_accsft;
     logic clear_accsft;
-    logic reset_accsft;
+
     logic write_fsft;
     logic set_fsft;
     logic clear_fsft;
-    logic reset_fsft;
   } zvw_cfg_t;
 
   // csr vnlcr (vec non-linear control reg)
@@ -240,6 +239,7 @@ package spatz_pkg;
     logic write_SegCnt;
     logic set_SegCnt;
     logic clear_SegCnt;
+
     logic write_func_id;
     logic set_func_id;
     logic clear_func_id;
@@ -613,7 +613,7 @@ package spatz_pkg;
     widen_fp8_to_fp16.exponent = operand.exponent;
     widen_fp8_to_fp16.mantissa = {operand.mantissa, 8'b0};
   endfunction
-  
+
   function automatic spatz_fp16alt_t widen_fp8_to_fp16alt(spatz_fp8_t operand);
     widen_fp8_to_fp16alt.sign     = operand.sign;
     widen_fp8_to_fp16alt.exponent = (operand.exponent == '0) ? '0 : operand.exponent + 112;
