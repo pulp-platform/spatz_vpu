@@ -25,3 +25,9 @@ mems
 *.o
 install
 .projectBender.lock
+/.venv/
+/hw/.venv/
+/venv/
+.vscode
+/hw/cfg/spatz_cluster.default.dram.hjson
+
