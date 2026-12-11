@@ -25,3 +25,7 @@ mems
 *.o
 install
 .projectBender.lock
+/.venv/
+/hw/.venv/
+/venv/
+.vscode

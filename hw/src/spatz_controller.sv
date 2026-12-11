@@ -101,10 +101,12 @@ module spatz_controller
   typedef logic [NRVREG-1:0] vid_t;
 
   // CSR registers
-  vlen_t   vstart_d,  vstart_q;
-  vlen_t   vl_d,      vl_q;
-  vtype_t  vtype_d,   vtype_q;
-  logic    vxsat_d,   vxsat_q;
+  vlen_t    vstart_d,  vstart_q;
+  vlen_t    vl_d,      vl_q;
+  vtype_t   vtype_d,   vtype_q;
+  logic     vxsat_d,   vxsat_q;
+  zvwtype_t zvw_d,     zvw_q;
+  csr_vnlcr_t vnlcr_d, vnlcr_q;
 `ifdef VENTAGLIO
   logic    vtl_en_d,  vtl_en_q;     // VTL extension enable (1: VTL enabled; 0: VTL disabled)
   vid_t    VTLVreg_d, VTLVreg_q;    // Bit mask for register mapping in VTL (1: Vreg mapped to VTL)
@@ -115,6 +117,8 @@ module spatz_controller
   `FF(vl_q,      vl_d,      '0)
   `FF(vtype_q,   vtype_d,   '{vill: 1'b1, vsew: EW_8, vlmul: LMUL_1, default: '0})
   `FF(vxsat_q,   vxsat_d,   1'b0)
+  `FF(zvw_q,     zvw_d,    '0) 
+  `FF(vnlcr_q,   vnlcr_d,  '0)
 `ifdef VENTAGLIO
   `FF(vtl_en_q,  vtl_en_d, 1'b0)     // VTL extension enable
   `FF(VTLVreg_q, VTLVreg_d, '0)     // VTL register setting
@@ -129,6 +133,8 @@ module spatz_controller
     vl_d       = vl_q;
     vtype_d    = vtype_q;
     vxsat_d    = vxsat_q | vfu_vxsat_i;
+    zvw_d      = zvw_q;
+    vnlcr_d    = vnlcr_q;
 `ifdef VENTAGLIO
     vtl_en_d   = vtl_en_q;   // VTL extension enable
     VTLVreg_d  = VTLVreg_q;
@@ -142,15 +148,44 @@ module spatz_controller
 
       // Set new vstart if we have a VCSR instruction
       // that accesses the vstart register.
+      // Also set new Zvw fields here itself 
+      // so it becomes easy to access and change later on if needed
       if (spatz_req.op == VCSR) begin
         if (spatz_req.op_cfg.write_vstart) begin
           vstart_d = vlen_t'(spatz_req.rs1);
         end else if (spatz_req.op_cfg.write_vxsat) begin
           vxsat_d = spatz_req.rs1[0];
+        end else if (spatz_req.zvw_cfg.write_fsft && spatz_req.zvw_cfg.write_accsft && spatz_req.zvw_cfg.write_mulsft && spatz_req.zvw_cfg.write_vxrm) begin
+          zvw_d.fsft   = spatz_req.rs1[17 : 13];
+          zvw_d.accsft = spatz_req.rs1[12 : 8];
+          zvw_d.mulsft = spatz_req.rs1[7 : 3];
+          zvw_d.vxrm   = spatz_req.rs1[2 : 1];
+          vxsat_d      = spatz_req.rs1[0];
+        end else if (spatz_req.vnlcr_cfg.write_SegCnt && spatz_req.vnlcr_cfg.write_func_id) begin
+          vnlcr_d.SegCnt = spatz_req.rs1[31 : 16];
+          vnlcr_d.func_id = spatz_req.rs1[15 : 0];
         end else if (spatz_req.op_cfg.set_vxsat) begin
           vxsat_d = vxsat_q | spatz_req.rs1[0] | vfu_vxsat_i;
         end else if (spatz_req.op_cfg.clear_vxsat) begin
           vxsat_d = vxsat_q & ~spatz_req.rs1[0];
+        end else if (spatz_req.zvw_cfg.set_fsft && spatz_req.zvw_cfg.set_accsft && spatz_req.zvw_cfg.set_mulsft && spatz_req.zvw_cfg.set_vxrm) begin
+          zvw_d.fsft   = spatz_req.rs1[17 : 13] | zvw_q.fsft;
+          zvw_d.accsft = spatz_req.rs1[12 : 8]  | zvw_q.accsft;
+          zvw_d.mulsft = spatz_req.rs1[7 : 3]   | zvw_q.mulsft;
+          zvw_d.vxrm   = spatz_req.rs1[2 : 1]   | zvw_q.vxrm; 
+          vxsat_d      = vxsat_q | spatz_req.rs1[0] | vfu_vxsat_i;         
+        end else if (spatz_req.vnlcr_cfg.set_SegCnt && spatz_req.vnlcr_cfg.set_func_id) begin
+          vnlcr_d.SegCnt = spatz_req.rs1[31 : 16] | vnlcr_q.SegCnt;
+          vnlcr_d.func_id = spatz_req.rs1[15 : 0]  | vnlcr_q.func_id;
+        end else if (spatz_req.zvw_cfg.clear_fsft && spatz_req.zvw_cfg.clear_accsft && spatz_req.zvw_cfg.clear_mulsft && spatz_req.zvw_cfg.clear_vxrm) begin
+          zvw_d.fsft   = zvw_q.fsft   & ~spatz_req.rs1[17 : 13];
+          zvw_d.accsft = zvw_q.accsft & ~spatz_req.rs1[12 : 8];
+          zvw_d.mulsft = zvw_q.mulsft & ~spatz_req.rs1[7 : 3];
+          zvw_d.vxrm   = zvw_q.vxrm   & ~spatz_req.rs1[2 : 1]; 
+          vxsat_d      = vxsat_q      & ~spatz_req.rs1[0];         
+        end else if (spatz_req.vnlcr_cfg.clear_SegCnt && spatz_req.vnlcr_cfg.clear_func_id) begin
+          vnlcr_d.SegCnt = vnlcr_q.SegCnt & ~spatz_req.rs1[31 : 16];
+          vnlcr_d.func_id = vnlcr_q.func_id & ~spatz_req.rs1[15 : 0];
         end else if (spatz_req.op_cfg.set_vstart) begin
           vstart_d = vstart_q | vlen_t'(spatz_req.rs1);
         end else if (spatz_req.op_cfg.clear_vstart) begin
@@ -1092,8 +1127,9 @@ module spatz_controller
             riscv_instr::CSR_VTYPE : rsp_d.data = elen_t'({vtype_q.vill, 23'b0, vtype_q.vma, vtype_q.vta, vtype_q.vsew, vtype_q.vlmul});
             riscv_instr::CSR_VLENB : rsp_d.data = elen_t'(VLENB);
             riscv_instr::CSR_VXSAT : rsp_d.data = elen_t'(vxsat_q);
-            riscv_instr::CSR_VXRM  : rsp_d.data = '0;
-            riscv_instr::CSR_VCSR  : rsp_d.data = '0;
+            riscv_instr::CSR_VXRM  : rsp_d.data = elen_t'(zvw_q.vxrm);
+            riscv_instr::CSR_VNLCR : rsp_d.data = {vnlcr_q.SegCnt, vnlcr_q.func_id};
+            riscv_instr::CSR_VCSR  : rsp_d.data = {14'b0, zvw_q.fsft, zvw_q.accsft, zvw_q.mulsft, zvw_q.vxrm, vxsat_q};
             default: rsp_d.data                 = '0;
           endcase
         end

@@ -36,6 +36,18 @@ package rvv_pkg;
     vlmul_e vlmul;
   } vtype_t;
 
+  typedef struct packed {
+    logic [1 : 0] vxrm;
+    logic [4 : 0] mulsft;
+    logic [4 : 0] accsft;
+    logic [4 : 0] fsft; 
+  } zvwtype_t;
+
+  typedef struct packed {
+    logic [31 : 16] SegCnt;
+    logic [15 : 0] func_id;
+  } csr_vnlcr_t;
+
   ///////////////
   //  Opcodes  //
   ///////////////

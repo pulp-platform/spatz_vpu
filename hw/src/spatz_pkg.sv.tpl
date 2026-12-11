@@ -217,6 +217,35 @@ package spatz_pkg;
   } op_cfg_t;
 
   typedef struct packed {
+    logic write_vxrm;
+    logic set_vxrm;
+    logic clear_vxrm;
+    logic reset_vxrm;            // to some default value maybe? (remember to edit this after figuring out)
+    logic write_mulsft;
+    logic set_mulsft;
+    logic clear_mulsft;
+    logic reset_mulsft;
+    logic write_accsft;
+    logic set_accsft;
+    logic clear_accsft;
+    logic reset_accsft;
+    logic write_fsft;
+    logic set_fsft;
+    logic clear_fsft;
+    logic reset_fsft;
+  } zvw_cfg_t;
+
+  // csr vnlcr (vec non-linear control reg)
+  typedef struct packed {
+    logic write_SegCnt;
+    logic set_SegCnt;
+    logic clear_SegCnt;
+    logic write_func_id;
+    logic set_func_id;
+    logic clear_func_id;
+  } vnlcr_cfg_t;
+
+  typedef struct packed {
     logic [11:0] addr;
   } op_csr_t;
 
@@ -322,6 +351,12 @@ package spatz_pkg;
     op_mem_t op_mem;
     op_sld_t op_sld;
     op_vtl_t op_vtl;
+
+    // Zvw CSR specifics
+    zvw_cfg_t zvw_cfg;
+
+    // Zvw VNLCR specific
+    vnlcr_cfg_t vnlcr_cfg;
 
     // Spatz config details
     vtype_t vtype;
