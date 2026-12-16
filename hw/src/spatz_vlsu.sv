@@ -1210,7 +1210,8 @@ module spatz_vlsu
         for (int unsigned port = 0; port < NrMemPorts; port++) begin
           rob_wdata[port]  = vrf_rdata_i[0][ELEN*port +: ELEN];
           rob_wid[port]    = rob_id[port];
-          rob_req_id[port] = vrf_rvalid_i[0] && (!mem_is_indexed || vrf_rvalid_i[1]);
+          // A port without bytes in this word gets no entry: the next store would send it as its own
+          rob_req_id[port] = commit_operation_valid[port] && vrf_rvalid_i[0] && (!mem_is_indexed || vrf_rvalid_i[1]);
           rob_push[port]   = rob_req_id[port];
         end
       end

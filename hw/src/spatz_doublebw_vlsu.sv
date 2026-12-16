@@ -1287,7 +1287,8 @@ module spatz_doublebw_vlsu
 
             rob_wdata[intf][fu]  = vrf_rdata_i[intf][0][ELEN*fu +: ELEN];
             rob_wid[intf][fu]    = rob_id[intf][fu];
-            rob_req_id[intf][fu] = vrf_rvalid_i[intf][0] && (!mem_is_indexed || vrf_rvalid_i[intf][1]);
+            // A port without bytes in this word gets no entry: the next store would send it as its own
+            rob_req_id[intf][fu] = commit_operation_valid[intf][fu] && vrf_rvalid_i[intf][0] && (!mem_is_indexed || vrf_rvalid_i[intf][1]);
             rob_push[intf][fu]   = rob_req_id[intf][fu];
           end
         end
