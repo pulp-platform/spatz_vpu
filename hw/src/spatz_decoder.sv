@@ -2111,6 +2111,7 @@ module spatz_decoder
             riscv_instr::CSR_VLENB,
             riscv_instr::CSR_VXSAT,
             riscv_instr::CSR_VXRM,
+            riscv_instr::CSR_VNLCR, // VNLCR will be accessed through Zicsr instructions
             riscv_instr::CSR_VCSR,
             riscv_instr::CSR_VTLREG,
             riscv_instr::CSR_VTLIDXW,
@@ -2128,6 +2129,20 @@ module spatz_decoder
               if (csr_addr == riscv_instr::CSR_VSTART) begin
                 spatz_req.use_rd              = csr_rd != '0;
                 spatz_req.op_cfg.write_vstart = 1'b1;
+              end
+
+              // Zvw specific 
+              if (csr_addr == riscv_instr::CSR_VCSR) begin
+                spatz_req.use_rd               = csr_rd != '0;
+                spatz_req.zvw_cfg.write_fsft   = 1'b1;
+                spatz_req.zvw_cfg.write_accsft = 1'b1;
+                spatz_req.zvw_cfg.write_mulsft = 1'b1;
+                spatz_req.zvw_cfg.write_vxrm   = 1'b1;
+              end
+              if (csr_addr == riscv_instr::CSR_VNLCR) begin
+                spatz_req.use_rd                 = csr_rd != '0;
+                spatz_req.vnlcr_cfg.write_SegCnt = 1'b1;
+                spatz_req.vnlcr_cfg.write_func_id = 1'b1;
               end
 
               // This instruction is to config VTL status
@@ -2164,6 +2179,17 @@ module spatz_decoder
                 spatz_req.op_cfg.set_vstart = csr_rs1 != '0;
               if (csr_addr == riscv_instr::CSR_VXSAT)
                 spatz_req.op_cfg.set_vxsat = csr_rs1 != '0;
+              // Zvw specific
+              if (csr_addr == riscv_instr::CSR_VCSR) begin
+                spatz_req.zvw_cfg.set_fsft   = csr_rs1 != '0;
+                spatz_req.zvw_cfg.set_accsft = csr_rs1 != '0;
+                spatz_req.zvw_cfg.set_mulsft = csr_rs1 != '0;
+                spatz_req.zvw_cfg.set_vxrm   = csr_rs1 != '0;
+              end
+              if (csr_addr == riscv_instr::CSR_VNLCR) begin
+                spatz_req.vnlcr_cfg.set_SegCnt = csr_rs1 != '0;
+                spatz_req.vnlcr_cfg.set_func_id = csr_rs1 != '0;
+              end
             end
 
             riscv_instr::CSRRC,
@@ -2172,6 +2198,17 @@ module spatz_decoder
                 spatz_req.op_cfg.clear_vstart = csr_rs1 != '0;
               if (csr_addr == riscv_instr::CSR_VXSAT)
                 spatz_req.op_cfg.clear_vxsat = csr_rs1 != '0;
+              // Zvw specific
+              if (csr_addr == riscv_instr::CSR_VCSR) begin
+                spatz_req.zvw_cfg.clear_fsft   = csr_rs1 != '0;
+                spatz_req.zvw_cfg.clear_accsft = csr_rs1 != '0;
+                spatz_req.zvw_cfg.clear_mulsft = csr_rs1 != '0;
+                spatz_req.zvw_cfg.clear_vxrm   = csr_rs1 != '0;
+              end
+              if (csr_addr == riscv_instr::CSR_VNLCR) begin
+                spatz_req.vnlcr_cfg.clear_SegCnt = csr_rs1 != '0;
+                spatz_req.vnlcr_cfg.clear_func_id = csr_rs1 != '0;
+              end
             end
 
             default:
