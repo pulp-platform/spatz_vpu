@@ -222,15 +222,57 @@ module spatz_controller
   // Scoreboard //
   ////////////////
 
-  // Which instruction is reading and writing to each vector register?
+  // Which instruction is writing to each vector register? Is it the first register of its group?
   typedef struct packed {
     spatz_id_t id;
     logic valid;
-  } [NRVREG-1:0] table_t;
-  table_t read_table_d, read_table_q, write_table_d, write_table_q;
+    logic base;
+  } [NRVREG-1:0] write_table_t;
+  write_table_t write_table_d, write_table_q;
 
-  `FF(read_table_q, read_table_d, '{default: '0})
+  // Which instructions are reading each vector register, as the first or as another register of a group?
+  logic [NRVREG-1:0][NrParallelInstructions-1:0] read_base_d, read_base_q, read_inner_d, read_inner_q;
+
+  `FF(read_base_q, read_base_d, '0)
+  `FF(read_inner_q, read_inner_d, '0)
   `FF(write_table_q, write_table_d, '{default: '0})
+
+  // Registers of the group starting at base. A group with a fractional EMUL takes one register
+  function automatic logic [NRVREG-1:0] vreg_group(vreg_t base, int log2_emul);
+    return NRVREG'((1 << (1 << (log2_emul > 0 ? log2_emul : 0))) - 1) << base;
+  endfunction
+
+  // Register groups of the operands of the instruction being issued
+  logic [NRVREG-1:0] group_vs1, group_vs2, group_vd;
+  always_comb begin : proc_groups
+    automatic int emul_vs1 = signed'(vtype_q.vlmul);
+    automatic int emul_vs2 = signed'(vtype_q.vlmul);
+    automatic int emul_vd  = signed'(vtype_q.vlmul);
+
+    if (spatz_req.ex_unit == LSU) begin
+      emul_vd  += int'(spatz_req.vtype.vsew) - int'(vtype_q.vsew);
+      emul_vs2 += int'(spatz_req.op_mem.ew) - int'(vtype_q.vsew);
+    end else begin
+      if (spatz_req.op_arith.widen_vs1 || spatz_req.op_arith.widen_vs2) begin
+        emul_vd++;
+        if (!spatz_req.op_arith.widen_vs1) emul_vs1++;
+        if (!spatz_req.op_arith.widen_vs2) emul_vs2++;
+      end
+      if (spatz_req.op_arith.is_narrowing) emul_vs2++;
+
+      // Masks, scalars and reduction results take one register
+      if (spatz_req.op inside {[VMSEQ:VMXNOR], VFCMP} || spatz_req.op_arith.is_scalar || spatz_req.op_arith.is_reduction)
+        emul_vd = 0;
+      if (spatz_req.op inside {[VMANDNOT:VMXNOR]} || spatz_req.op_arith.is_scalar || spatz_req.op_arith.is_reduction)
+        emul_vs1 = 0;
+      if (spatz_req.op inside {[VMANDNOT:VMXNOR]} || spatz_req.op_arith.is_scalar)
+        emul_vs2 = 0;
+    end
+
+    group_vs1 = spatz_req.use_vs1 ? vreg_group(spatz_req.vs1, emul_vs1) : '0;
+    group_vs2 = spatz_req.use_vs2 ? vreg_group(spatz_req.vs2, emul_vs2) : '0;
+    group_vd  = spatz_req.use_vd || spatz_req.vd_is_src ? vreg_group(spatz_req.vd, emul_vd) : '0;
+  end : proc_groups
 
   // Port scoreboard. Keeps track of the dependencies of this instruction with other instructions
   typedef struct packed {
@@ -289,7 +331,8 @@ module spatz_controller
 
   always_comb begin : scoreboard
     // Maintain stated
-    read_table_d             = read_table_q;
+    read_base_d              = read_base_q;
+    read_inner_d             = read_inner_q;
     write_table_d            = write_table_q;
     scoreboard_d             = scoreboard_q;
     narrow_wide_d            = narrow_wide_q;
@@ -396,8 +439,8 @@ module spatz_controller
     // if a dependency existed. If so, invalidate it.
     if (vfu_rsp_valid_i) begin
       for (int unsigned vreg = 0; vreg < NRVREG; vreg++) begin
-        if (read_table_q[vreg].id == vfu_rsp_i.id && read_table_q[vreg].valid)
-          read_table_d[vreg] = '0;
+        read_base_d[vreg][vfu_rsp_i.id]  = 1'b0;
+        read_inner_d[vreg][vfu_rsp_i.id] = 1'b0;
         if (write_table_q[vreg].id == vfu_rsp_i.id && write_table_q[vreg].valid)
           write_table_d[vreg] = '0;
       end
@@ -418,8 +461,8 @@ module spatz_controller
     end
     if (vlsu_rsp_valid_i) begin
       for (int unsigned vreg = 0; vreg < NRVREG; vreg++) begin
-        if (read_table_q[vreg].id == vlsu_rsp_i.id && read_table_q[vreg].valid)
-          read_table_d[vreg] = '0;
+        read_base_d[vreg][vlsu_rsp_i.id]  = 1'b0;
+        read_inner_d[vreg][vlsu_rsp_i.id] = 1'b0;
         if (write_table_q[vreg].id == vlsu_rsp_i.id && write_table_q[vreg].valid)
           write_table_d[vreg] = '0;
       end
@@ -442,8 +485,8 @@ module spatz_controller
     end
     if (vsldu_rsp_valid_i) begin
       for (int unsigned vreg = 0; vreg < NRVREG; vreg++) begin
-        if (read_table_q[vreg].id == vsldu_rsp_i.id && read_table_q[vreg].valid)
-          read_table_d[vreg] = '0;
+        read_base_d[vreg][vsldu_rsp_i.id]  = 1'b0;
+        read_inner_d[vreg][vsldu_rsp_i.id] = 1'b0;
         if (write_table_q[vreg].id == vsldu_rsp_i.id && write_table_q[vreg].valid)
           write_table_d[vreg] = '0;
       end
@@ -465,33 +508,47 @@ module spatz_controller
 
     // Initialize the scoreboard metadata if we have a new instruction issued.
     if (spatz_req_valid && spatz_req_tracked) begin
-      // RAW hazard
-      if (spatz_req.use_vs2) begin
-        scoreboard_d[spatz_req.id].deps[write_table_d[spatz_req.vs2].id] |= write_table_d[spatz_req.vs2].valid;
-        read_table_d[spatz_req.vs2] = {spatz_req.id, 1'b1};
+      for (int unsigned vreg = 0; vreg < NRVREG; vreg++) begin
+        automatic logic is_vs1 = vreg == spatz_req.vs1;
+        automatic logic is_vs2 = vreg == spatz_req.vs2;
+        automatic logic is_vd  = vreg == spatz_req.vd;
+
+        // RAW and WAW hazards. Chaining follows the words of a group in order, so it needs both
+        // groups to start at the same register
+        if (write_table_d[vreg].valid && (group_vs1[vreg] || group_vs2[vreg] || group_vd[vreg])) begin
+          scoreboard_d[spatz_req.id].deps[write_table_d[vreg].id] = 1'b1;
+          if ((group_vs1[vreg] && is_vs1 != write_table_d[vreg].base) ||
+              (group_vs2[vreg] && is_vs2 != write_table_d[vreg].base) ||
+              (group_vd[vreg]  && is_vd  != write_table_d[vreg].base))
+            scoreboard_d[spatz_req.id].prevent_chaining = 1'b1;
+        end
+
+        // WAR hazard
+        if (spatz_req.use_vd && group_vd[vreg]) begin
+          scoreboard_d[spatz_req.id].deps |= read_base_d[vreg] | read_inner_d[vreg];
+          if (|(is_vd ? read_inner_d[vreg] : read_base_d[vreg]))
+            scoreboard_d[spatz_req.id].prevent_chaining = 1'b1;
+        end
+
+        // Track the registers of this instruction
+        read_base_d[vreg][spatz_req.id]  = (group_vs1[vreg] && is_vs1) || (group_vs2[vreg] && is_vs2) ||
+                                           (spatz_req.vd_is_src && group_vd[vreg] && is_vd);
+        read_inner_d[vreg][spatz_req.id] = (group_vs1[vreg] && !is_vs1) || (group_vs2[vreg] && !is_vs2) ||
+                                           (spatz_req.vd_is_src && group_vd[vreg] && !is_vd);
       end
-      if (spatz_req.use_vs1) begin
-        scoreboard_d[spatz_req.id].deps[write_table_d[spatz_req.vs1].id] |= write_table_d[spatz_req.vs1].valid;
-        read_table_d[spatz_req.vs1] = {spatz_req.id, 1'b1};
-      end
-      if (spatz_req.vd_is_src) begin
-        scoreboard_d[spatz_req.id].deps[write_table_d[spatz_req.vd].id] |= write_table_d[spatz_req.vd].valid;
-        read_table_d[spatz_req.vd] = {spatz_req.id, 1'b1};
-      end
+
       // tackling v0 RAW hazard: only masked vector instructions read v0. Loads and stores keep
       // their vm bit in op_mem; op_arith.vm stays 0 for them and for scalar ops
       if (spatz_req.ex_unit == LSU ? !spatz_req.op_mem.vm
                                    : !spatz_req.op_arith.vm && !spatz_req.op_arith.is_scalar) begin
         scoreboard_d[spatz_req.id].deps[write_table_d[0].id] |= write_table_d[0].valid;
-        read_table_d[0] = {spatz_req.id, 1'b1};
+        read_base_d[0][spatz_req.id] = 1'b1;
       end
 
-      // WAW and WAR hazards
-      if (spatz_req.use_vd) begin
-        scoreboard_d[spatz_req.id].deps[write_table_d[spatz_req.vd].id] |= write_table_d[spatz_req.vd].valid;
-        scoreboard_d[spatz_req.id].deps[read_table_d[spatz_req.vd].id] |= read_table_d[spatz_req.vd].valid;
-        write_table_d[spatz_req.vd] = {spatz_req.id, 1'b1};
-      end
+      if (spatz_req.use_vd)
+        for (int unsigned vreg = 0; vreg < NRVREG; vreg++)
+          if (group_vd[vreg])
+            write_table_d[vreg] = '{id: spatz_req.id, valid: 1'b1, base: vreg == spatz_req.vd};
 
       // Loads can expose a VRF write one cycle before a chained consumer
       // can safely observe the data on the shared read ports.
