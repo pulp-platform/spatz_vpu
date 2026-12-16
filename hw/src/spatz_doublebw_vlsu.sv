@@ -64,6 +64,7 @@ module spatz_doublebw_vlsu
 
 // Include FF
 `include "common_cells/registers.svh"
+`include "common_cells/assertions.svh"
 
 
   ////////////////
@@ -1511,5 +1512,13 @@ module spatz_doublebw_vlsu
 
   if (NrMemPorts != 2**$clog2(NrMemPorts))
     $error("[spatz_vlsu] The NrMemPorts parameter needs to be a power of two");
+
+  // A request that leaves the operation queue without being in the commit queue never retires
+  `ASSERT(AckOnlyQueued,
+    mem_spatz_req_ready |-> mem_insn_pending_q[mem_spatz_req.id] || commit_insn_push, clk_i, !rst_ni)
+
+  // The store request path reads the attributes of the commit queue head
+  `ASSERT(StoreIsCommitHead,
+    |spatz_mem_req_valid && !mem_is_load |-> commit_insn_valid && commit_insn_q.id == mem_spatz_req.id, clk_i, !rst_ni)
 
 endmodule : spatz_doublebw_vlsu
