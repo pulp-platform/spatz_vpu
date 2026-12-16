@@ -998,27 +998,6 @@ module spatz_vlsu
   logic [NrMemPorts-1:0]                   mem_req_lvalid;
   logic [NrMemPorts-1:0]                   mem_req_last;
 
-  // Number of pending requests
-  logic [NrMemPorts-1:0][idx_width(NrOutstandingLoads):0] mem_pending_d, mem_pending_q;
-  logic [NrMemPorts-1:0] mem_pending;
-  `FF(mem_pending_q, mem_pending_d, '{default: '0})
-  always_comb begin
-    // Maintain state
-    mem_pending_d = mem_pending_q;
-
-    for (int port = 0; port < NrMemPorts; port++) begin
-      mem_pending[port] = mem_pending_q[port] != '0;
-
-      // New request sent
-      if (mem_is_load && spatz_mem_req_valid[port] && spatz_mem_req_ready[port])
-        mem_pending_d[port]++;
-
-      // Response used
-      if (commit_insn_q.is_load && rob_rvalid[port] && rob_pop[port])
-        mem_pending_d[port]--;
-    end
-  end
-
   // Generate masking based on v0.t
   logic [VLEN-1:0] vm_masking;
 
@@ -1127,7 +1106,7 @@ module spatz_vlsu
         // Enable write back to the VRF if we have a valid element in all buffers that still have to write something back.
         vrf_req_d.waddr = vd_vreg_addr;
         // rob_rvalid: data is in the rob ready to be written back to VRF
-        vrf_req_valid_d = &(rob_rvalid | ~mem_pending) && |mem_pending && (commit_insn_q.vm || v0_t_read_done);
+        vrf_req_valid_d = &(rob_rvalid | ~commit_operation_valid) && (commit_insn_q.vm || v0_t_read_done);
         for (int unsigned port = 0; port < NrMemPorts; port++) begin
           automatic logic [63:0] data = rob_rdata[port];
 

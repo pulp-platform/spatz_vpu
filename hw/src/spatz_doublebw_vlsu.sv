@@ -1051,29 +1051,6 @@ module spatz_doublebw_vlsu
   logic [NrInterfaces-1:0] [N_FU-1:0]                   mem_req_lvalid;
   logic [NrInterfaces-1:0] [N_FU-1:0]                   mem_req_last;
 
-  // Number of pending requests
-  logic [NrInterfaces-1:0] [N_FU-1:0][idx_width(NrOutstandingLoads):0] mem_pending_d, mem_pending_q;
-  logic [NrInterfaces-1:0] [N_FU-1:0] mem_pending;
-  `FF(mem_pending_q, mem_pending_d, '{default: '0})
-  always_comb begin
-    // Maintain state
-    mem_pending_d = mem_pending_q;
-
-    for (int intf = 0; intf < NrInterfaces; intf++) begin
-      for (int fu = 0; fu < N_FU; fu++) begin
-        mem_pending[intf][fu] = mem_pending_q[intf][fu] != '0;
-
-        // New request sent
-        if (mem_is_load && spatz_mem_req_valid[intf][fu] && spatz_mem_req_ready[intf][fu])
-          mem_pending_d[intf][fu]++;
-
-        // Response used
-        if (commit_insn_q.is_load && rob_rvalid[intf][fu] && rob_pop[intf][fu])
-          mem_pending_d[intf][fu]--;
-      end
-    end
-  end
-
   // Generate masking based on v0.t
   logic [VLEN-1:0] vm_masking;
 
@@ -1207,7 +1184,7 @@ module spatz_doublebw_vlsu
           // Enable write back from an interface to the VRF if we have a valid element in all
           // the interface buffers that still have to write something back.
           vrf_req_d[intf].waddr = vd_vreg_addr[intf];
-          vrf_req_valid_d[intf] = &(rob_rvalid[intf] | ~mem_pending[intf]) && |mem_pending[intf] && (commit_insn_q.vm || v0_t_read_done);
+          vrf_req_valid_d[intf] = &(rob_rvalid[intf] | ~commit_operation_valid[intf]) && (commit_insn_q.vm || v0_t_read_done);
 
           for (int unsigned fu = 0; fu < N_FU; fu++) begin
             automatic int unsigned port = intf * N_FU + fu;
