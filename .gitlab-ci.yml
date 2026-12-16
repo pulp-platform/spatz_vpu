@@ -1,0 +1,9 @@
+stages:
+  - test
+
+test-runner:
+  stage: test
+  script:
+    - echo "GitLab Running"
+    - hostname
+    - git rev-parse HEAD
