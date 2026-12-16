@@ -592,6 +592,12 @@ module spatz_doublebw_vlsu
   // Did we finish an instruction?
   logic vlsu_finished_req;
 
+  // A load takes the response port with its final VRF write
+  logic load_rsp;
+
+  // Did the instruction at the head of the commit queue finish?
+  logic mem_finished;
+
   // Memory requests
   spatz_mem_req_t [NrInterfaces-1:0] [N_FU-1:0] spatz_mem_req;
   logic           [NrInterfaces-1:0] [N_FU-1:0] spatz_mem_req_valid;
@@ -608,7 +614,7 @@ module spatz_doublebw_vlsu
     vlsu_finished_req = 1'b0;
 
     // Finished the execution!
-    if (commit_insn_valid && &(commit_finished_q | (commit_finished_d & commit_counter_en)) && mem_insn_finished_q[commit_insn_q.id]) begin
+    if (mem_finished) begin
       commit_insn_pop = 1'b1;
       busy_d          = 1'b0;
 
@@ -630,8 +636,9 @@ module spatz_doublebw_vlsu
 
   // Signal when we are finished with with accessing the memory (necessary
   // for the case with more than one memory port)
-  logic mem_finished;
-  assign mem_finished = commit_insn_valid && &(commit_finished_q | (commit_finished_d & commit_counter_en)) && mem_insn_finished_q[commit_insn_q.id];
+  // A store waits while a load responds, they share the response port
+  assign mem_finished = commit_insn_valid && &(commit_finished_q | (commit_finished_d & commit_counter_en)) && mem_insn_finished_q[commit_insn_q.id] &&
+                        (commit_insn_q.is_load || !load_rsp);
 
   // Same width as the core's count of outstanding memory operations, which caps them at 7
   logic [2:0] vl0_finished_q, vl0_finished_d;
@@ -655,7 +662,7 @@ module spatz_doublebw_vlsu
   end: proc_vl0_finished
 
   assign spatz_mem_finished_o     = mem_finished || vl0_finished_q != '0;
-  assign spatz_mem_str_finished_o = (commit_insn_valid && &(commit_finished_q | (commit_finished_d & commit_counter_en)) && mem_insn_finished_q[commit_insn_q.id] && !commit_insn_q.is_load) ||
+  assign spatz_mem_str_finished_o = (mem_finished && !commit_insn_q.is_load) ||
                                     (!mem_finished && vl0_str_finished_q != '0);
   // spatz_mem_str_finished_o can pulse before the last store is acknowledged
   assign spatz_st_rsp_done_o      = (store_count_q == '0) && !write_pending;
@@ -868,8 +875,8 @@ module spatz_doublebw_vlsu
       vrf_commit_intf_valid[intf] = ((vrf_valid_rsp[intf] & vrf_wvalid_i[intf]) | vrf_commit_waiting_q[intf]) | (intf == 1 ? vrf_commit_bypass : 1'b0);
 
       // To track if the last packet has already been committed for the interface, but a response cannot be sent to the controller
-      // since waiting for the other interface to finish
-      vrf_commit_waiting_d[intf] = vrf_commit_intf_valid[intf] ? (vlsu_rsp_valid_o ? 1'b0 : 1'b1) : 1'b0;
+      // since waiting for the other interface to finish. The response of a store in the meantime does not count
+      vrf_commit_waiting_d[intf] = vrf_commit_intf_valid[intf] && !(load_rsp && |vrf_wvalid_i);
     end
   end
 
@@ -886,13 +893,14 @@ module spatz_doublebw_vlsu
 
   // Check is both interfaces has reached to a completion and if the last write to the VRF is also done
   // Assign the instruction id from the interface that completes the last
-  assign vlsu_rsp_o = &vrf_commit_intf_valid && |coalesce_valid_q ? coalesce_q[resp_intf].rsp : '{id: commit_insn_q.id, default: '0};
+  assign load_rsp = &vrf_commit_intf_valid && |coalesce_valid_q;
+  assign vlsu_rsp_o = load_rsp ? coalesce_q[resp_intf].rsp : '{id: commit_insn_q.id, default: '0};
 
   // Send response back to the controller to indicate end of request
   // Check if both the interfaces have completed request and have a valid response to send
   // Check if atleast one interface has a valid (interfaces can send responses asynchronously to the VRF)
   // Set response high when both interfaces have committed and the VRF accepts the final write
-  assign vlsu_rsp_valid_o = &vrf_commit_intf_valid && |coalesce_valid_q ? |vrf_wvalid_i : vlsu_finished_req && !commit_insn_q.is_load;
+  assign vlsu_rsp_valid_o = load_rsp ? |vrf_wvalid_i : vlsu_finished_req && !commit_insn_q.is_load;
 
   //////////////
   // Counters //
