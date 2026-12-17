@@ -1013,7 +1013,8 @@ module spatz_doublebw_vlsu
     for (int intf = 0; intf < NrInterfaces; intf++) begin
       for (int fu = 0; fu < N_FU; fu++) begin
         automatic int unsigned port = intf * N_FU + fu;
-        write_pending |= (store_count_d[intf][fu] != '0);
+        // A store still waiting in the output register is not counted yet
+        write_pending |= (store_count_d[intf][fu] != '0) || (spatz_mem_req_valid_o[port] && spatz_mem_req_o[port].write);
       end
     end
 
