@@ -157,6 +157,14 @@ module spatz_vsldu
   vlen_t slide_amount_q, slide_amount_d;
   `FF(slide_amount_q, slide_amount_d, '0)
 
+  // Bytes in the source register group. Fractional LMULs are encoded as 8 + log2(LMUL)
+  vlen_t vlmax_bytes;
+  assign vlmax_bytes = vlen_t'((VLENB << spatz_req.vtype.vlmul[1:0]) >> (spatz_req.vtype.vlmul[2] ? 4 : 0));
+
+  // Larger slides have the same result: no element written (up) or all zero (down)
+  vlen_t slide_amount_max;
+  assign slide_amount_max = is_slide_up ? spatz_req.vl : vlmax_bytes;
+
   // Are we doing a vregfile read prefetch (when we slide down)
   logic prefetch_q, prefetch_d;
   `FF(prefetch_q, prefetch_d, 1'b0);
@@ -201,6 +209,8 @@ module spatz_vsldu
 
       slide_amount_d = spatz_req.op_sld.insert ? (spatz_req.op_sld.vmv ? 'd0 : 'd1) : spatz_req.rs1;
       slide_amount_d <<= spatz_req.vtype.vsew;
+      if (!spatz_req.op_sld.insert && spatz_req.rs1 >= (slide_amount_max >> spatz_req.vtype.vsew))
+        slide_amount_d = slide_amount_max;
 
       prefetch_d = spatz_req.op == VSLIDEUP ? spatz_req.vstart >= VRFWordBWidth : 1'b1;
     end
@@ -388,6 +398,9 @@ module spatz_vsldu
   // Slider //
   ////////////
 
+  // Offset of the VRF word being read from the one being written
+  vlen_t sld_offset_rd;
+
   // Shift overflow register
   vrf_data_t shift_overflow_q, shift_overflow_d;
   `FF(shift_overflow_q, shift_overflow_d, '0)
@@ -428,8 +441,11 @@ module spatz_vsldu
         end else begin
           data_in = (vreg_operation_first_q == VREG_READ_V0_t_lo || vreg_operation_first_q == VREG_READ_V0_t_hi)? data_in : vrf_rdata_i;
 
-        // If we are already over the MAXVL, all continuing elements are zero
-        if ((vreg_counter_q >= MAXVL - slide_amount_q) || (vreg_operation_last && spatz_req.op_sld.insert))
+        // Elements past the end of the source register group are zero
+        for (int b = 0; b < VRFWordBWidth; b++)
+          if ((vreg_counter_q[$bits(vlen_t)-1:$clog2(VRFWordBWidth)] + sld_offset_rd) * VRFWordBWidth + b >= vlmax_bytes)
+            data_in[b*8 +: 8] = '0;
+        if (vreg_operation_last && spatz_req.op_sld.insert)
           data_in = '0;
       end
 
@@ -504,7 +520,6 @@ module spatz_vsldu
   // Address Generation //
   ////////////////////////
 
-  vlen_t sld_offset_rd;
   localparam int zero_fill_idx = (NrWordsPerVector > 1) ? $clog2(NrWordsPerVector) : 0;
   vrf_addr_t base_raddr, base_waddr;
 
