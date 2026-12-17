@@ -555,6 +555,10 @@ module spatz_controller
       if (spatz_req.op inside {VLE, VSLIDEUP, VLSE, VLXE, VSSE, VSXE})
         scoreboard_d[spatz_req.id].prevent_chaining = 1'b1;
 
+      // A slide down by a VRF word or more reads ahead of the word its source is writing
+      if (spatz_req.op == VSLIDEDOWN && !spatz_req.op_sld.insert && spatz_req.rs1 >= (VRFWordBWidth >> spatz_req.vtype.vsew))
+        scoreboard_d[spatz_req.id].prevent_chaining = 1'b1;
+
       // Is this a narrowing or widening instruction?
       if (spatz_req.op_arith.is_narrowing || spatz_req.op_arith.widen_vs1 || spatz_req.op_arith.widen_vs2)
         narrow_wide_d[spatz_req.id] = 1'b1;
