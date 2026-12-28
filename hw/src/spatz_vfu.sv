@@ -1098,7 +1098,10 @@ module spatz_vfu
           end
         endcase
         // verilator lint_on SELRANGE
-        if (vrf_rvalid_i[0] && vrf_rvalid_i[1]) begin
+        if (spatz_req.vl == '0) begin
+          reduction_state_d = Reduction_NormalExecution;
+          reduction_done    = 1'b1;
+        end else if (vrf_rvalid_i[0] && vrf_rvalid_i[1]) begin
           reduction_operand_ready_d = 1'b1;
           reduction_pointer_d = reduction_pointer_q + 1;
           reduction_state_d = Reduction_Reduce;
