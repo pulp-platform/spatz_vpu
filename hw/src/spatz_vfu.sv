@@ -76,6 +76,8 @@ module spatz_vfu
     logic vma;
     // Is this merge instruction?
     logic is_merge;
+    // Does this instruction write elements of twice the width?
+    logic widening;
     // valid bytes in this VRF word
     logic [$clog2(VRFWordBWidth+1)-1:0] valid_bytes;
   } vfu_tag_t;
@@ -1344,6 +1346,7 @@ module spatz_vfu
       vm             : spatz_req.op_arith.vm,
       vma            : spatz_req.vtype.vma,
       is_merge       : ((spatz_req.op == VMERGE) || (spatz_req.op == VFMERGE)),
+      widening       : spatz_req.op_arith.widen_vs1 || spatz_req.op_arith.widen_vs2,
       valid_bytes    : valid_bytes_wr // count of the number of valid bytes in the VRF word (write side)
     };
 
@@ -1434,8 +1437,10 @@ module spatz_vfu
  `FF(vreg_wb_word_cnt_q, vreg_wb_word_cnt_d, '0)
  vew_e sew_wb;
  logic widening_wb;
- assign widening_wb = spatz_req.op_arith.widen_vs1 || spatz_req.op_arith.widen_vs2;
- assign sew_wb = vew_e'(int'(spatz_req.vtype.vsew) + widening_wb);
+ // The write enables belong to the result that is written. Take its element width and its scalar flag from
+ // the result tag: the request in the operation queue can already be the next instruction.
+ assign widening_wb = result_tag.widening;
+ assign sew_wb = vew_e'(int'(result_tag.vsew) + widening_wb);
 
  vrf_be_t       vreg_wbe_pre;
  logic [VRFWordBWidth-1:0] tail_wbe_eff;
@@ -1470,7 +1475,7 @@ always_comb begin : vreg_wbe_proc
         automatic logic [$clog2((MAXVL+7)/8+1)-1:0] mask_bytes;
         mask_bytes = (result_tag.vl + 7) >> 3;
         vreg_wbe   = (mask_bytes >= N_FU*ELENB) ? '1 : vrf_be_t'((vrf_be_t'(1) << mask_bytes) - 1);
-      end else if(!result_tag.vm && !result_tag.is_merge && !spatz_req.op_arith.is_scalar && !result_tag.narrowing) begin //masking the wb results
+      end else if(!result_tag.vm && !result_tag.is_merge && !result_tag.wb && !result_tag.narrowing) begin //masking the wb results
         unique case (sew_wb) // add widening support
           EW_8:for(int i=0;i<VRFWordBWidth;i=i+1)begin
             vreg_wbe[i*1+:1] = {1{operand_v0_t_q[vreg_wb_word_cnt_q * VRFWordBWidth + i]}};
@@ -1487,7 +1492,7 @@ always_comb begin : vreg_wbe_proc
         endcase
         vreg_wbe &= tail_wbe_eff; // tail-undisturbed + masking (v0.t)
       end else if(result_tag.narrowing) begin
-        if(!result_tag.vm && !spatz_req.op_arith.is_scalar) begin
+        if(!result_tag.vm && !result_tag.wb) begin
           unique case (sew_wb)
             EW_16:for(int i=0;i<VRFWordBWidth/2;i=i+1)begin
               vreg_wbe_pre[i*2+:2] = {2{operand_v0_t_q[vreg_wb_word_cnt_q * (VRFWordBWidth/2) + i]}};
