@@ -103,10 +103,10 @@ module compute_array
   logic [AccAddrW-1:0] compute_acc_raddr, result_acc_waddr;
   logic result_forward;
   logic [ComputeEdge-1:0][ComputeEdge-1:0][BeatsPerEdge-1:0][AccWordWidth-1:0]
-      mover_acc_rdata, mover_acc_wdata, tile_acc_rdata, tile_acc_wdata;
+      mover_acc_rdata, mover_acc_wdata, tlsu_acc_rdata, tlsu_acc_wdata;
   logic [ComputeEdge-1:0][ComputeEdge-1:0][BeatsPerEdge-1:0][AccMaskWidth-1:0]
-      mover_acc_wen, tile_acc_wen;
-  logic [GroupAddrW-1:0] move_addr, tile_addr;
+      mover_acc_wen, tlsu_acc_wen;
+  logic [GroupAddrW-1:0] mover_acc_addr, tlsu_acc_addr;
   localparam int unsigned MoveLanes = TileEdge < VME_VRF_WORD_BYTES ?
                                      TileEdge : VME_VRF_WORD_BYTES;
   slice_t move_slice;
@@ -136,10 +136,10 @@ module compute_array
   // and each branch drives ComputeEdge PEs, keeping fanout below 32.
   (* keep = "true" *) logic [ComputeEdge-1:0] fma16_select_row, fma32_select_row;
   (* keep = "true" *) logic [ComputeEdge-1:0] forward_row, result_write_row;
-  (* keep = "true" *) logic [ComputeEdge-1:0][AccAddrW-1:0] acc_raddr_row;
-  (* keep = "true" *) logic [ComputeEdge-1:0][AccAddrW-1:0] acc_waddr_row;
-  (* keep = "true" *) logic [ComputeEdge-1:0][GroupAddrW-1:0] move_addr_row;
-  (* keep = "true" *) logic [ComputeEdge-1:0][GroupAddrW-1:0] tile_addr_row;
+  (* keep = "true" *) logic [ComputeEdge-1:0][AccAddrW-1:0] mac_acc_raddr_row;
+  (* keep = "true" *) logic [ComputeEdge-1:0][AccAddrW-1:0] mac_acc_waddr_row;
+  (* keep = "true" *) logic [ComputeEdge-1:0][GroupAddrW-1:0] mover_acc_addr_row;
+  (* keep = "true" *) logic [ComputeEdge-1:0][GroupAddrW-1:0] tlsu_acc_addr_row;
   (* keep = "true" *) logic [ComputeEdge-1:0][AccByteIdxW-1:0]
       acc_read_byte_offset_row;
   (* keep = "true" *) logic [ComputeEdge-1:0][AccByteIdxW-1:0]
@@ -152,10 +152,10 @@ module compute_array
     assign fma32_select_row[branch] = pipe_tag_q[SelectStage].fma32;
     assign forward_row[branch] = result_forward;
     assign result_write_row[branch] = result_valid_o;
-    assign acc_raddr_row[branch] = compute_acc_raddr;
-    assign acc_waddr_row[branch] = result_acc_waddr;
-    assign move_addr_row[branch] = move_addr;
-    assign tile_addr_row[branch] = tile_addr;
+    assign mac_acc_raddr_row[branch] = compute_acc_raddr;
+    assign mac_acc_waddr_row[branch] = result_acc_waddr;
+    assign mover_acc_addr_row[branch] = mover_acc_addr;
+    assign tlsu_acc_addr_row[branch] = tlsu_acc_addr;
     assign acc_read_byte_offset_row[branch] = compute_byte_offset;
     assign acc_write_byte_offset_row[branch] = result_byte_offset;
     assign acc_read_mask_row[branch] = read_mask;
@@ -222,7 +222,7 @@ module compute_array
   // Only TEW32 spans two VRF words in the 16-element configuration.
   assign move_second = t2v_busy_i ? t2v_word_idx_i[0] : v2t_word_idx_i[0];
   assign move_base = move_second && move_slice.tew == EW_32 ? tile_dim_t'(8) : '0;
-  assign move_addr = GroupAddrW'((move_slice.tile_id / AccWordBytes) * BeatsPerEdge +
+  assign mover_acc_addr = GroupAddrW'((move_slice.tile_id / AccWordBytes) * BeatsPerEdge +
                                  move_row / ComputeEdge);
 
   // Decode the first lane. All remaining lanes follow fixed permutations
@@ -432,7 +432,7 @@ module compute_array
 
   assign tile_wready_o = !tile_w_blocked_i;
   assign tile_rready_o = !tile_r_blocked_i;
-  assign tile_addr = GroupAddrW'((tile_access_tile / AccWordBytes) * BeatsPerEdge +
+  assign tlsu_acc_addr = GroupAddrW'((tile_access_tile / AccWordBytes) * BeatsPerEdge +
                                  tile_base_row / ComputeEdge);
   assign tile_single = tile_access_col != '0;
 
@@ -541,10 +541,10 @@ module compute_array
         logic same_pair, write_row;
         same_pair = row / 2 == (tile_base_row % ComputeEdge) / 2;
         write_row = same_pair && (tile_access_tew == EW_16 || row % 2 == tile_base_row[0]);
-        pairs[row / 2][row % 2] = tile_acc_rdata[row][col % ComputeEdge][col / ComputeEdge];
-        tile_acc_wdata[row][col % ComputeEdge][col / ComputeEdge] =
+        pairs[row / 2][row % 2] = tlsu_acc_rdata[row][col % ComputeEdge][col / ComputeEdge];
+        tlsu_acc_wdata[row][col % ComputeEdge][col / ComputeEdge] =
             write_row ? write_pair[row % 2] : '0;
-        tile_acc_wen[row][col % ComputeEdge][col / ComputeEdge] =
+        tlsu_acc_wen[row][col % ComputeEdge][col / ComputeEdge] =
             write_row ? mask_pair[row % 2] : '0;
       end
       read_pair[col] = pairs[(tile_base_row % ComputeEdge) / 2];
@@ -690,8 +690,8 @@ module compute_array
 
   for (genvar row = 0; row < ComputeEdge; row++) begin : gen_row
     for (genvar col = 0; col < ComputeEdge; col++) begin : gen_col
-      logic [AccWordWidth-1:0] acc_fpu_rdata, acc_fpu_wdata;
-      logic [AccMaskWidth-1:0] acc_fpu_wen;
+      logic [AccWordWidth-1:0] mac_acc_rdata, mac_acc_wdata;
+      logic [AccMaskWidth-1:0] mac_acc_wen;
       logic [AccWordWidth-1:0] result;
       logic [AccWordWidth-1:0] addend;
       logic [15:0] fma16_result;
@@ -731,20 +731,20 @@ module compute_array
 
         // Select the halfword first. Mask before the final byte shift
         // so the width decode runs in parallel with the first shift.
-        aligned_read = acc_fpu_rdata >> ((int'(acc_read_byte_offset_row[row]) >> 1) << 4);
+        aligned_read = mac_acc_rdata >> ((int'(acc_read_byte_offset_row[row]) >> 1) << 4);
         aligned_result = result << (int'(acc_write_byte_offset_row[row]) << 3);
-        acc_fpu_wen = result_write_row[row] && result_active ? acc_write_mask_row[row] : '0;
+        mac_acc_wen = result_write_row[row] && result_active ? acc_write_mask_row[row] : '0;
         for (int unsigned b = 0; b < AccMaskWidth; b++) begin
           masked_read[(b << 3) +: 8] = acc_read_mask_row[row][b] ?
               aligned_read[(b << 3) +: 8] : '0;
-          acc_fpu_wdata[(b << 3) +: 8] = acc_fpu_wen[b] ?
+          mac_acc_wdata[(b << 3) +: 8] = mac_acc_wen[b] ?
               aligned_result[(b << 3) +: 8] : '0;
         end
         addend = forward_row[row] && result_active ? result :
             masked_read >> (int'(acc_read_byte_offset_row[row][0]) << 3);
       end
 
-      accumulator_tile #(
+      local_accumulator #(
         .AccWordWidth  (AccWordWidth),
         .AccWordBytes  (AccWordBytes),
         .AccMaskWidth  (AccMaskWidth),
@@ -753,20 +753,20 @@ module compute_array
       ) i_accumulator (
         .clk_i,
         .rst_ni,
-        .clear_i      (clear_word),
-        .fpu_wdata_i  (acc_fpu_wdata),
-        .fpu_wen_i    (acc_fpu_wen),
-        .fpu_waddr_i  (acc_waddr_row[row]),
-        .fpu_raddr_i  (acc_raddr_row[row]),
-        .fpu_rdata_o  (acc_fpu_rdata),
-        .vrf_wdata_i  (mover_acc_wdata[row][col]),
-        .vrf_wen_i    (mover_acc_wen[row][col]),
-        .vrf_addr_i   (move_addr_row[row]),
-        .vrf_rdata_o  (mover_acc_rdata[row][col]),
-        .vlsu_wdata_i (tile_acc_wdata[row][col]),
-        .vlsu_wen_i   (tile_acc_wen[row][col]),
-        .vlsu_addr_i  (tile_addr_row[row]),
-        .vlsu_rdata_o (tile_acc_rdata[row][col])
+        .clear_i       (clear_word),
+        .mac_wdata_i   (mac_acc_wdata),
+        .mac_wen_i     (mac_acc_wen),
+        .mac_waddr_i   (mac_acc_waddr_row[row]),
+        .mac_raddr_i   (mac_acc_raddr_row[row]),
+        .mac_rdata_o   (mac_acc_rdata),
+        .mover_wdata_i (mover_acc_wdata[row][col]),
+        .mover_wen_i   (mover_acc_wen[row][col]),
+        .mover_addr_i  (mover_acc_addr_row[row]),
+        .mover_rdata_o (mover_acc_rdata[row][col]),
+        .tlsu_wdata_i  (tlsu_acc_wdata[row][col]),
+        .tlsu_wen_i    (tlsu_acc_wen[row][col]),
+        .tlsu_addr_i   (tlsu_acc_addr_row[row]),
+        .tlsu_rdata_o  (tlsu_acc_rdata[row][col])
       );
 
       // The diagonal products serve both formats. Cross products use

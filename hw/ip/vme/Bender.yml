@@ -14,7 +14,7 @@ sources:
   - src/tile_scoreboard.sv
   - src/vme_controller.sv
   - src/mac_scheduler.sv
-  - src/accumulator_tile.sv
+  - src/local_accumulator.sv
   - src/mover.sv
   - src/tile_lsu.sv
   - src/compute_array.sv

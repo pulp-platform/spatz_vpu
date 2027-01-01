@@ -288,7 +288,7 @@ FP32 SDOTP with randomized operands, special values, resets and stalls.
 
 For one PE with 16 accumulator words, two transfer ports and 32-bit
 words, selecting the data and zero flag in parallel reduced the standalone
-`accumulator_tile` count from 4,704 to 3,805 generic cells (19.11%).
+`local_accumulator` count from 4,704 to 3,805 generic cells (19.11%).
 The longest combinational path in the generic netlist fell from 18 to 6
 logic levels. Both versions use 512 data bits and 16 zero flags.
 
@@ -367,7 +367,7 @@ slice completes without accessing memory or the accumulator. TCDM,
 AXI, cache, and virtual-memory protocols remain in the host-side adapter.
 
 `compute_array.sv` steers bank accesses. Each PE keeps one zero flag per
-32-bit word in `accumulator_tile.sv`. In the default configuration each PE
+32-bit word in `local_accumulator.sv`. In the default configuration each PE
 holds 16 words. The mover and tile LSU each select one of eight aligned
 word pairs using a three-bit group address. Port 0 accesses the even word
 and port 1 the odd word. The FPU retains separate read and write addresses.
