@@ -865,10 +865,14 @@ module spatz_controller
 `else
   assign issue_vtl_vregs = '0;
 `endif
+  // Masked vector operations also read v0, independently of vs1/vs2/vd.
+  logic issue_reads_mask;
+  assign issue_reads_mask = (spatz_req.ex_unit == LSU) ? !spatz_req.op_mem.vm :
+                            (spatz_req.ex_unit inside {VFU, SLD}) && !spatz_req.op_arith.vm;
   assign issue_rd_vregs = (spatz_req.use_vs2   ? (issue_vs_pattern     << spatz_req.vs2) : '0) |
                           (spatz_req.use_vs1   ? (issue_vs_pattern     << spatz_req.vs1) : '0) |
                           (spatz_req.vd_is_src ? (issue_vd_src_pattern << spatz_req.vd)  : '0) |
-                          issue_vtl_vregs;
+                          issue_vtl_vregs | NRVREG'(issue_reads_mask);
   assign issue_wr_vregs = issue_writes_vd ? (issue_vd_dst_pattern << spatz_req.vd) : '0;
 
   // RAW/WAW: wait for the current writer of every register in the footprint.
@@ -900,7 +904,7 @@ module spatz_controller
         (spatz_req.use_vs1   && |(issue_vs_pattern     & (wt_i >> spatz_req.vs1))) ||
         (spatz_req.vd_is_src && |(issue_vd_src_pattern & (wt_i >> spatz_req.vd)))  ||
         (issue_writes_vd     && |(issue_vd_dst_pattern & ((wt_i | rt_i) >> spatz_req.vd))) ||
-        (|(issue_vtl_vregs & wt_i));
+        (issue_reads_mask && wt_i[0]) || (|(issue_vtl_vregs & wt_i));
     // vlx does not track any dependency
     assign issue_deps[i] = dep_shifted && !issue_clear_deps;
 `ifndef SYNTHESIS
