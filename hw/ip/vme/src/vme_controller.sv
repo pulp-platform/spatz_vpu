@@ -25,7 +25,6 @@ module vme_controller
   output mac_req_t         mac_req_o,
   output logic             mac_valid_o,
   input  logic             mac_ready_i,
-  output logic             mac_queued_o,
   input  instruction_id_t  mac_id_i,
   input  logic             mac_consumed_i,
   output logic             mac_commit_ready_o,
@@ -130,7 +129,7 @@ module vme_controller
   };
   assign mac_in = '{
     id: ingress_req.id, vs1: ingress_req.vs1, vs2: ingress_req.vs2,
-    sew: ingress_req.vtype.vsew, tew: ingress_req.op_vme.tew, tile: ingress_req.mtd,
+    sew: ingress_req.sew, tew: ingress_req.op_vme.tew, tile: ingress_req.mtd,
     tm: ingress_req.op_vme.tm, tn: ingress_req.op_vme.tn, tk: ingress_req.op_vme.tk
   };
   // Both paths use the clipped tile dimension. Only moves also apply VL.
@@ -292,7 +291,6 @@ module vme_controller
 
   assign enabled = issue_ready & matrix_enable_i;
   assign mac_req_o = mac_head;
-  assign mac_queued_o = mac_queued;
   assign mac_valid_o = mac_queued && enabled[mac_head.id];
   assign mac_fire = mac_valid_o && mac_ready_i;
 

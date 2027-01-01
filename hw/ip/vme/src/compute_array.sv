@@ -15,7 +15,6 @@ module compute_array
   parameter int unsigned AccWordWidth      = VME_ACC_WORD_WIDTH,
   parameter int unsigned AccWordBytes      = AccWordWidth >> 3,
   parameter int unsigned BeatsPerTile      = (TileEdge / ComputeEdge) ** 2,
-  parameter int unsigned MaxVregGroupWords = VME_MAX_VREG_GROUP_WORDS,
   parameter int unsigned NumPipeRegs       = VME_NUM_PIPE_REGS,
   parameter bit          EnableFMA16       = VME_ENABLE_FMA16,
   parameter bit          EnableFMA32       = VME_ENABLE_FMA32,
@@ -37,15 +36,15 @@ module compute_array
   input  logic [ComputeEdge-1:0]                                     row_active_i,
   input  logic [ComputeEdge-1:0]                                     col_active_i,
 
-  input  move_req_t                                                  t2v_req_i,
+  input  slice_t                                                     mover_slice_i,
+  input  tile_count_t                                                mover_start_i,
+  input  tile_count_t                                                mover_elems_i,
+  input  logic                                                       mover_second_i,
   input  logic                                                       t2v_busy_i,
-  input  logic [$clog2(MaxVregGroupWords)-1:0]                       t2v_word_idx_i,
   output vrf_data_t                                                  t2v_data_o,
   output vrf_be_t                                                    t2v_be_o,
 
-  input  move_req_t                                                  v2t_req_i,
   input  logic                                                       v2t_write_i,
-  input  logic [$clog2(MaxVregGroupWords)-1:0]                       v2t_word_idx_i,
   input  vrf_data_t                                                  v2t_data_i,
 
   input  tile_mask_t                                                 clear_tiles_i,
@@ -109,9 +108,6 @@ module compute_array
   logic [GroupAddrW-1:0] mover_acc_addr, tlsu_acc_addr;
   localparam int unsigned MoveLanes = TileEdge < VME_VRF_WORD_BYTES ?
                                      TileEdge : VME_VRF_WORD_BYTES;
-  slice_t move_slice;
-  tile_count_t move_elems, move_start;
-  logic move_second;
   tile_dim_t move_base;
   logic [MoveLanes-1:0] move_enable;
   tile_dim_t move_row, move_col;
@@ -216,13 +212,9 @@ module compute_array
   // The mover blocks VRF-to-tile writes while a tile-to-VRF read is active.
   // Both directions therefore use the same coordinates and element mask.
   // Each word starts on a lane-group boundary. Only enabled lanes are valid.
-  assign move_slice = t2v_busy_i ? t2v_req_i.slice : v2t_req_i.slice;
-  assign move_start = t2v_busy_i ? t2v_req_i.vstart : v2t_req_i.vstart;
-  assign move_elems = t2v_busy_i ? t2v_req_i.elems : v2t_req_i.elems;
   // Only TEW32 spans two VRF words in the 16-element configuration.
-  assign move_second = t2v_busy_i ? t2v_word_idx_i[0] : v2t_word_idx_i[0];
-  assign move_base = move_second && move_slice.tew == EW_32 ? tile_dim_t'(8) : '0;
-  assign mover_acc_addr = GroupAddrW'((move_slice.tile_id / AccWordBytes) * BeatsPerEdge +
+  assign move_base = mover_second_i && mover_slice_i.tew == EW_32 ? tile_dim_t'(8) : '0;
+  assign mover_acc_addr = GroupAddrW'((mover_slice_i.tile_id / AccWordBytes) * BeatsPerEdge +
                                  move_row / ComputeEdge);
 
   // Decode the first lane. All remaining lanes follow fixed permutations
@@ -233,10 +225,10 @@ module compute_array
     .AccTileIdxW  (AccTileIdxW),
     .AccByteIdxW  (AccByteIdxW)
   ) i_move_address (
-    .tile_i              (move_slice.tile_id),
-    .row_i               (move_slice.is_row ? move_slice.index : move_base),
-    .col_i               (move_slice.is_row ? move_base : move_slice.index),
-    .tew_i               (move_slice.tew),
+    .tile_i              (mover_slice_i.tile_id),
+    .row_i               (mover_slice_i.is_row ? mover_slice_i.index : move_base),
+    .col_i               (mover_slice_i.is_row ? move_base : mover_slice_i.index),
+    .tew_i               (mover_slice_i.tew),
     .acc_tile_o          (),
     .physical_row_o      (move_row),
     .physical_col_o      (move_col),
@@ -247,12 +239,12 @@ module compute_array
   for (genvar lane = 0; lane < MoveLanes; lane++) begin : gen_move_enable
     tile_dim_t elem;
     assign elem = move_base + tile_dim_t'(lane);
-    assign move_enable[lane] = elem >= move_start && elem < move_elems;
+    assign move_enable[lane] = elem >= mover_start_i && elem < mover_elems_i;
   end
 
   always_comb begin : mover_mask
     move_mask = '0;
-    unique case (move_slice.tew)
+    unique case (mover_slice_i.tew)
       EW_8: move_mask[MoveLanes-1:0] = move_enable;
       EW_16: for (int lane = 0; lane < MoveLanes; lane++)
         move_mask[lane*2 +: 2] = {2{move_enable[lane]}};
@@ -275,9 +267,9 @@ module compute_array
   for (genvar lane = 0; lane < MoveLanes; lane++) begin : gen_column_lane
     logic [15:0] value;
     logic [3:0] mask;
-    assign value = move_slice.tew == EW_8 ? {8'b0, move_write[(lane << 3) +: 8]} :
+    assign value = mover_slice_i.tew == EW_8 ? {8'b0, move_write[(lane << 3) +: 8]} :
                                             move_write[lane*16 +: 16];
-    assign mask = move_slice.tew == EW_8 ? 4'b0001 : 4'b0011;
+    assign mask = mover_slice_i.tew == EW_8 ? 4'b0001 : 4'b0011;
     assign column_data[lane] = {16'b0, value} << (int'(move_byte) << 3);
     assign column_mask[lane] = move_enable[lane] ? mask << move_byte : '0;
   end
@@ -303,7 +295,7 @@ module compute_array
         int unsigned lane8, lane16;
         lane8 = r*2 + c % 2;
         lane16 = (r / 2)*4 + c;
-        unique case (move_slice.tew)
+        unique case (mover_slice_i.tew)
           EW_8: if (c / 2 == move_col[1]) begin
             col_write[r][c] = column_data[lane8];
             col_mask[r][c] = column_mask[lane8];
@@ -334,7 +326,7 @@ module compute_array
       // Only TEW16 needs a distinct source for each row in a pair.
       row_write = '0;
       row_mask = '0;
-      unique case (move_slice.tew)
+      unique case (mover_slice_i.tew)
         EW_8: if (narrow_col) begin
           row_write = {2{move_write[(col / 4)*32 +: 32]}};
           row_mask = {2{move_mask[(col / 4)*4 +: 4]}};
@@ -355,9 +347,9 @@ module compute_array
         logic same_pair, same_half, row_sel, col_sel;
         same_pair = row / 2 == (move_row % ComputeEdge) / 2;
         same_half = row / 8 == (move_row % ComputeEdge) / 8;
-        row_sel = move_slice.is_row && same_pair &&
-                  (move_slice.tew == EW_16 || row % 2 == move_row[0]);
-        col_sel = !move_slice.is_row && same_half && same_group;
+        row_sel = mover_slice_i.is_row && same_pair &&
+                  (mover_slice_i.tew == EW_16 || row % 2 == move_row[0]);
+        col_sel = !mover_slice_i.is_row && same_half && same_group;
 
         pairs[row / 2][row % 2] = mover_acc_rdata[row][col % ComputeEdge][col / ComputeEdge];
         col_groups[col / 4][row % 8][col % 4] |= {32{same_half}} & pairs[row / 2][row % 2];
@@ -376,9 +368,9 @@ module compute_array
 
     col_group = col_groups[move_col / 4];
     move_read = '0;
-    unique case (move_slice.tew)
+    unique case (mover_slice_i.tew)
       EW_8: begin
-        if (move_slice.is_row) begin
+        if (mover_slice_i.is_row) begin
           for (int g = 0; g < 4; g++)
             move_read[g*32 +: 32] = narrow_pair[g][move_row[0]];
         end else begin
@@ -388,7 +380,7 @@ module compute_array
         end
       end
       EW_16: begin
-        if (move_slice.is_row)
+        if (mover_slice_i.is_row)
           move_read = narrow_pair;
         else
           for (int lane = 0; lane < 16; lane++)
@@ -397,7 +389,7 @@ module compute_array
       end
       EW_32: begin
         for (int lane = 0; lane < 8; lane++)
-          move_read[lane*32 +: 32] = move_slice.is_row ?
+          move_read[lane*32 +: 32] = mover_slice_i.is_row ?
               row_pair[{move_col[3], lane[2:0]}][move_row[0]] :
               col_group[lane][move_col[1:0]];
       end

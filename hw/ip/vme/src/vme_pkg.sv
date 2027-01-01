@@ -26,7 +26,7 @@ package vme_pkg;
   localparam int unsigned VME_VLEN           = 512;
   localparam int unsigned VME_NR_VREGS       = 32;
   localparam int unsigned VME_VRF_WORD_WIDTH = 256;
-  localparam int unsigned VME_ACC_WORD_WIDTH = 32;
+  localparam int unsigned VME_NR_MEM_PORTS   = 8;
   localparam int unsigned VME_MEM_ADDR_WIDTH = 32;
   localparam int unsigned VME_MEM_DATA_WIDTH = 64;
 
@@ -37,7 +37,7 @@ package vme_pkg;
   // Datapath and memory defaults for the VME wrapper.
   localparam int unsigned VME_COMPUTE_EDGE         = 8;
   localparam int unsigned VME_NUM_PIPE_REGS        = 4;
-  localparam int unsigned VME_NR_MEM_PORTS         = 8;
+  localparam int unsigned VME_ACC_WORD_WIDTH       = 32;
   localparam bit          VME_ENABLE_FMA16         = 1'b0;
   localparam bit          VME_ENABLE_FMA32         = 1'b0;
 
@@ -52,7 +52,6 @@ package vme_pkg;
   localparam int unsigned VME_WORDS_PER_VREG       = VME_VLEN / VME_VRF_WORD_WIDTH;
   localparam int unsigned VME_NR_VRF_WORDS         = VME_NR_VREGS * VME_WORDS_PER_VREG;
   localparam int unsigned VME_ACC_WORD_BYTES       = VME_ACC_WORD_WIDTH >> 3;
-  localparam int unsigned VME_MAX_VREG_GROUP_WORDS = VME_WORDS_PER_VREG << 3;
   localparam int unsigned VME_TILE_WORD_BYTES      = VME_TILE_EDGE * VME_ACC_WORD_BYTES;
 
   /////////////////////////////////////////
@@ -81,6 +80,7 @@ package vme_pkg;
   typedef logic [$clog2(VME_NR_LOGICAL_TILES)-1:0] mt_t;
   typedef logic [$clog2(VME_TILE_EDGE)-1:0]        tile_dim_t;
   typedef logic [$clog2(VME_TILE_EDGE + 1)-1:0]    tile_count_t;
+  typedef logic [$clog2(VME_K_MAX + 1)-1:0]        k_count_t;
   typedef logic [(VME_TILE_WORD_BYTES << 3)-1:0]   tile_word_t;
 
   // Tile memory interface
@@ -114,12 +114,8 @@ package vme_pkg;
     tile_slice_t tss;
     tile_count_t tn;
     tile_count_t tm;
-    logic [2:0]  tk;
+    k_count_t    tk;
   } operation_t;
-
-  typedef struct packed {
-    vew_e vsew;
-  } vector_type_t;
 
   /////////////////////
   //  Host commands  //
@@ -136,7 +132,7 @@ package vme_pkg;
     logic            use_vd;
     mt_t             mtd;
     operation_t      op_vme;
-    vector_type_t    vtype;
+    vew_e            sew;
     vlen_t           vl;
     vlen_t           vstart;
     mem_addr_t       scalar_addr;
@@ -160,7 +156,7 @@ package vme_pkg;
     vew_e            sew, tew;
     mt_t             tile;
     tile_count_t     tm, tn;
-    logic [2:0]      tk;
+    k_count_t        tk;
   } mac_req_t;
 
   typedef struct packed {

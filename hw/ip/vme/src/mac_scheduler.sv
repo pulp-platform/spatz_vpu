@@ -78,7 +78,7 @@ module mac_scheduler
     mt_t             tile;
     tile_count_t     tm;
     tile_count_t     tn;
-    logic [2:0]      tk;
+    k_count_t        tk;
   } mac_op_t;
 
   typedef struct packed {

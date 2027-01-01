@@ -13,7 +13,6 @@ module spatz_vme
   parameter int unsigned ComputeEdge       = VMEComputeEdge,
   parameter int unsigned TileEdge          = spatz_pkg::TileEdge,
   parameter int unsigned AccWordWidth      = vme_pkg::VME_ACC_WORD_WIDTH,
-  parameter int unsigned MaxVregGroupWords = vme_pkg::VME_MAX_VREG_GROUP_WORDS,
   parameter bit          EnableFMA16       = 1'b0,
   parameter bit          EnableFMA32       = 1'b1,
   parameter int unsigned NrMemPorts        = 8,
@@ -55,21 +54,19 @@ module spatz_vme
 );
 
   vme_pkg::request_t vme_req;
-  vme_pkg::response_t vme_rsp;
-  vme_pkg::instruction_id_t [3:0] vme_vrf_id;
   vme_pkg::tile_mem_req_t [NrMemPorts-1:0] vme_mem_req;
   vme_pkg::tile_mem_rsp_t [NrMemPorts-1:0] vme_mem_rsp;
 
   always_comb begin : adapt_request
     vme_req = '0;
-    vme_req.id            = vme_pkg::instruction_id_t'(spatz_req_i.id);
-    vme_req.vs1           = vme_pkg::vreg_t'(spatz_req_i.vs1);
-    vme_req.vs2           = vme_pkg::vreg_t'(spatz_req_i.vs2);
+    vme_req.id            = spatz_req_i.id;
+    vme_req.vs1           = spatz_req_i.vs1;
+    vme_req.vs2           = spatz_req_i.vs2;
     vme_req.use_vs2       = spatz_req_i.use_vs2;
-    vme_req.vd            = vme_pkg::vreg_t'(spatz_req_i.vd);
+    vme_req.vd            = spatz_req_i.vd;
     vme_req.use_vd        = spatz_req_i.use_vd;
-    vme_req.mtd           = vme_pkg::mt_t'(spatz_req_i.mtd);
-    vme_req.vtype.vsew    = vme_pkg::vew_e'(spatz_req_i.vtype.vsew);
+    vme_req.mtd           = spatz_req_i.mtd;
+    vme_req.sew           = vme_pkg::vew_e'(spatz_req_i.vtype.vsew);
     vme_req.vl            = vme_pkg::vlen_t'(spatz_req_i.vl);
     vme_req.vstart        = vme_pkg::vlen_t'(spatz_req_i.vstart);
     vme_req.scalar_addr   = vme_pkg::mem_addr_t'(spatz_req_i.rs1);
@@ -90,8 +87,6 @@ module spatz_vme
     vme_req.op_vme.tss.index      = vme_pkg::tile_dim_t'(spatz_req_i.op_vme.tss.index);
   end
 
-  assign vme_rsp_o.id = spatz_id_t'(vme_rsp.id);
-  assign vrf_id_o     = vme_vrf_id;
 
   always_comb begin : adapt_tile_memory
     for (int unsigned port = 0; port < NrMemPorts; port++) begin
@@ -102,7 +97,6 @@ module spatz_vme
       tile_mem_req_o[port].strb  = vme_mem_req[port].strb;
 `ifndef MEMPOOL_SPATZ
       tile_mem_req_o[port].amo  = reqrsp_pkg::AMONone;
-      tile_mem_req_o[port].user = '0;
 `endif
       vme_mem_rsp[port].data = tile_mem_rsp_i[port].data;
     end
@@ -112,7 +106,6 @@ module spatz_vme
     .ComputeEdge             (ComputeEdge),
     .TileEdge               (TileEdge),
     .AccWordWidth            (AccWordWidth),
-    .MaxVregGroupWords       (MaxVregGroupWords),
     .EnableFMA16             (EnableFMA16),
     .EnableFMA32             (EnableFMA32),
     // The Spatz issue check admits only aligned TEW32 MACs. Narrow tile
@@ -128,7 +121,7 @@ module spatz_vme
     .matrix_enable_i,
     .rsp_valid_o             (vme_rsp_valid_o           ),
     .rsp_ready_i             (vme_rsp_ready_i           ),
-    .rsp_o                   (vme_rsp                   ),
+    .rsp_o                   (vme_rsp_o                 ),
     .vrf_waddr_o,
     .vrf_wdata_o,
     .vrf_we_o,
@@ -139,7 +132,7 @@ module spatz_vme
     .vrf_rgnt_i,
     .vrf_rdata_i,
     .vrf_rvalid_i,
-    .vrf_id_o                (vme_vrf_id                ),
+    .vrf_id_o,
     .tile_mem_req_o          (vme_mem_req               ),
     .tile_mem_req_valid_o,
     .tile_mem_req_ready_i,

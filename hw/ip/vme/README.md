@@ -54,8 +54,9 @@ Both FP32 FMA and widening FP16 SDOTP then use the whole accumulator word.
 Tile loads, stores, moves and clears retain TEW8, TEW16 and TEW32 views.
 Hosts that issue narrow MACs must leave this parameter disabled.
 
-`MaxVregGroupWords` sizes the mover interfaces and represents
-`MaxLMUL * VLEN / VRFWordWidth`. The controller bounds the requested length by
+The host supplies the vector element width in `request_t.sew`. The mover
+generates VRF addresses locally. Both directions share one accumulator slice
+and element range, with tile reads taking priority. The controller bounds the requested length by
 the selected row or column, the tile edge and `vl` before enqueueing a move.
 It clamps `vstart` to the tile edge so a large starting index keeps every
 byte disabled. A 16-element slice at TEW32 spans at most two 256-bit VRF
