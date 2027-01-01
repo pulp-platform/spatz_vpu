@@ -1,0 +1,31 @@
+package:
+  name: vme
+  authors:
+    - "Pei-Yu Lin, ETH Zürich"
+
+dependencies:
+  tech_cells_generic: { git: "https://github.com/pulp-platform/tech_cells_generic.git", version: 0.2.13 }
+  common_cells: { git: "https://github.com/pulp-platform/common_cells.git", version: =1.28.0 }
+  FPnew:        { git: "https://github.com/pulp-platform/cvfpu.git", rev: pulp-v0.2.3 }
+
+sources:
+  - src/vme_pkg.sv
+  - src/tile_address_decoder.sv
+  - src/tile_scoreboard.sv
+  - src/vme_controller.sv
+  - src/mac_scheduler.sv
+  - src/accumulator_tile.sv
+  - src/mover.sv
+  - src/tile_lsu.sv
+  - src/compute_array.sv
+  - src/ope/ope_fma.sv
+  - src/ope/ope_sdotp_legacy.sv
+  - src/ope/ope_sdotp_multi_modules.sv
+  - src/ope/ope_sdotp_multi.sv
+  - src/ope/ope_sdotp.sv
+  - src/vme.sv
+  - target: vme_test
+    files:
+      - test/tb_vme.sv
+      - test/tb_vme_scoreboard.sv
+      - test/tb_tile_address_decoder.sv

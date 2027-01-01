@@ -1,0 +1,5 @@
+read_verilog -sv -formal ../src/tile_address_decoder.sv
+read_verilog -sv -formal tile_address_decoder_formal.sv
+prep -top tile_address_decoder_formal
+flatten
+sat -verify -prove-asserts -set-assumes
