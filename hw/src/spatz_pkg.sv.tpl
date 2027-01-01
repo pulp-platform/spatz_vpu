@@ -51,6 +51,10 @@ package spatz_pkg;
 % endif
   // Vector support
   localparam bit RVV            = 1;
+`ifdef VME
+  // Vector Matrix Extension support
+  localparam bit XVME           = 1;
+`endif
 
   // Maximum size of a single vector element in bits
   localparam int unsigned ELEN   = RVD ? 64 : 32;
@@ -94,11 +98,10 @@ package spatz_pkg;
   // Depends on whether we have a FP regfile or not
   localparam int GPRWidth = FPU ? 6 : 5;
 
-  // Number of parallel vector instructions. Ventaglio needs more in-flight
-  // slots (vfx, vlx32, vventclr can stack with regular vector ops) so the
-  // scoreboard is widened to 8 when VENTAGLIO is defined; otherwise stays
-  // at the upstream default of 4.
+  // Ventaglio and VME each require eight scoreboard entries.
 `ifdef VENTAGLIO
+  localparam int unsigned NrParallelInstructions = 8;
+`elsif VME
   localparam int unsigned NrParallelInstructions = 8;
 `else
   localparam int unsigned NrParallelInstructions = 4;
@@ -112,6 +115,30 @@ package spatz_pkg;
 
   // Encodes both the scalar RD and the VD address in the VRF
   localparam int VFURespAddrWidth  = GPRWidth > $clog2(NrVRFWords) ? GPRWidth : $clog2(NrVRFWords);
+
+`ifdef VME
+  // Fixed physical accumulator storage width. The active tile element width
+  // is selected by msetmtype and travels with each request as op_vme.tew.
+  localparam int unsigned AccElemWidth = 32;
+  localparam int unsigned AccElemBytes = AccElemWidth / 8;
+  // Architecture Matrix Tile State: mt0, mt1, ..., mt15.
+  localparam int unsigned NrPhysicalTile = 16;
+  // Physical compute-array and architectural tile dimensions.
+  localparam int unsigned VMEComputeEdge = 8;
+  localparam int unsigned TileEdge = 16;
+  // The controller further limits tk to 32/SEW, or to one for 64-bit accumulation.
+  localparam int unsigned KMAX   = (AccElemWidth <= 32) ? (32 / 8) : 1;
+
+  typedef logic [$clog2(TileEdge)-1:0] tile_dim_t;
+  typedef logic [$clog2(TileEdge+1)-1:0] tile_count_t;
+  typedef logic [$clog2(NrPhysicalTile)-1:0]  mt_t;
+  typedef struct packed {
+    logic                     tile_valid;
+    mt_t                      tile_id;
+    logic                     is_row;
+    tile_dim_t                index;
+  } tss_t;
+`endif
 
   //////////////////////
   // Type Definitions //
@@ -129,6 +156,18 @@ package spatz_pkg;
   // Element of length type
   typedef logic [ELEN-1:0] elen_t;
   typedef logic [ELENB-1:0] elenb_t;
+
+`ifdef VME
+  // mtype CSR layout
+  typedef struct packed {
+    logic [ELEN-25:0] reserved2; // bits[ELEN-1:24]
+    logic [13:0]      tm;        // bits[23:10]: output-row bound (0..ETE)
+    logic [1:0]       reserved1; // bits[9:8]
+    logic [2:0]       tk;        // bits[7:5]: reduction depth (0..KMAX)
+    logic [2:0]       reserved0; // bits[4:2]
+    logic [1:0]       mtwiden;   // bits[1:0]:  0=unconfigured, 1=x1, 2=x2, 3=x4
+  } mtype_t;
+`endif
 
   // VREG address, byte enable, and data type
   typedef logic [$clog2(NrVRFWords)-1:0] vrf_addr_t;
@@ -181,10 +220,24 @@ package spatz_pkg;
     VFMADD, VFMSUB, VFNMSUB, VFNMADD, VSDOTP,
     // Ventaglio indexed fused-multiply ops (vfxmacc.vrf / vfxmul.vrf)
     VFXMADD
+`ifdef VME
+    ,
+    // VME (Vector Matrix Extension / Zvt) instructions
+    VMCFG,
+    VTMMU, VTMMS,
+    VTFMM, VTFMM_ALT,
+    VTLE, VTSE,
+    VTMV_VT, VTMV_TV,
+    VTZERO, VTDISCARD
+`endif
   } op_e;
 
   // Execution units
+`ifdef VME
+  typedef enum logic [2:0] {
+`else
   typedef enum logic [1:0] {
+`endif
     // Controller
     CON,
     // Load/Store unit
@@ -193,6 +246,11 @@ package spatz_pkg;
     SLD,
     // Functional unit
     VFU
+`ifdef VME
+    ,
+    // Vector-Matrix Engine
+    VME
+`endif
   } ex_unit_e;
 
   ///////////////////
@@ -282,6 +340,24 @@ package spatz_pkg;
     sp_cfg_t sp_cfg;
   } op_vtl_t;
 
+`ifdef VME
+  typedef struct packed {
+    logic [1:0] cfg_sel;    // 2'b00=mtype, 2'b01=TN, 2'b10=TM, 2'b11=TK
+    logic       signed_vs1;
+    logic       signed_vs2;
+    logic       is_load;
+    logic       is_mem;
+    logic       is_mac;
+    logic       is_zero_tile;
+    logic       is_discard;
+    tss_t       tss;
+    vew_e       tew;        // runtime width: log2(SEW bytes * MTWIDEN)
+    tile_count_t tn;         // N dimension (output columns)
+    tile_count_t tm;         // M dimension (output rows)
+    logic [2:0]  tk;         // K dimension (reduction depth)
+  } op_vme_t;
+`endif
+
   // Result from decoder
   typedef struct packed {
     // Instruction ID
@@ -296,6 +372,9 @@ package spatz_pkg;
     vreg_t vd;
     logic use_vd;
     logic vd_is_src;
+`ifdef VME
+    mt_t mtd;
+`endif
 
     // Scalar input values
     elen_t rs1;
@@ -322,9 +401,15 @@ package spatz_pkg;
     op_mem_t op_mem;
     op_sld_t op_sld;
     op_vtl_t op_vtl;
+`ifdef VME
+    op_vme_t op_vme;
+`endif
 
     // Spatz config details
     vtype_t vtype;
+`ifdef VME
+    mtype_t mtype;
+`endif
     vlen_t vl;
     vlen_t vstart;
   } spatz_req_t;
@@ -417,6 +502,17 @@ package spatz_pkg;
     // Instruction ID
     spatz_id_t id;
   } vsldu_rsp_t;
+
+`ifdef VME
+  ////////////////////
+  //  VME Response  //
+  ////////////////////
+
+  typedef struct packed {
+    // Instruction ID
+    spatz_id_t id;
+  } vme_rsp_t;
+`endif
 
   //////////////////
   // VRF/SB Ports //
@@ -578,7 +674,7 @@ package spatz_pkg;
     widen_fp8_to_fp16.exponent = operand.exponent;
     widen_fp8_to_fp16.mantissa = {operand.mantissa, 8'b0};
   endfunction
-  
+
   function automatic spatz_fp16alt_t widen_fp8_to_fp16alt(spatz_fp8_t operand);
     widen_fp8_to_fp16alt.sign     = operand.sign;
     widen_fp8_to_fp16alt.exponent = (operand.exponent == '0) ? '0 : operand.exponent + 112;

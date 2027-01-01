@@ -27,6 +27,9 @@ sources:
     - hw/src/reorder_buffer.sv
     - hw/src/rvv_pkg.sv
     - hw/src/vtl_pkg.sv
+    - target: vme
+      files:
+        - hw/ip/vme/src/vme_pkg.sv
     # Level 1
     - hw/src/generated/spatz_pkg.sv
     - hw/src/spatz_serdiv.sv
@@ -46,6 +49,21 @@ sources:
             - hw/ip/ventaglio/ventaglio_scatter_datapath.sv
             - hw/ip/ventaglio/ventaglio_scatter.sv
             - hw/ip/ventaglio/ventaglio_gather.sv
+    - target: vme
+      files:
+        - hw/ip/vme/src/tile_address_decoder.sv
+        - hw/ip/vme/src/local_accumulator.sv
+        - hw/ip/vme/src/tile_scoreboard.sv
+        - hw/ip/vme/src/vme_controller.sv
+        - hw/ip/vme/src/mac_scheduler.sv
+        - hw/ip/vme/src/mover.sv
+        - hw/ip/vme/src/tile_lsu.sv
+        - hw/ip/vme/src/compute_array.sv
+        - hw/ip/vme/src/ope/ope_fma.sv
+        - hw/ip/vme/src/ope/ope_sdotp_legacy.sv
+        - hw/ip/vme/src/ope/ope_sdotp_multi_modules.sv
+        - hw/ip/vme/src/ope/ope_sdotp_multi.sv
+        - hw/ip/vme/src/ope/ope_sdotp.sv
     # Level 3
     - hw/src/spatz_fpu_sequencer.sv
     - hw/src/spatz_ipu.sv
@@ -57,6 +75,10 @@ sources:
     - target: ventaglio
       files:
         - hw/ip/ventaglio/ventaglio.sv
+    - target: vme
+      files:
+        - hw/ip/vme/src/vme.sv
+        - hw/src/spatz_vme.sv
     # Level 4
     - hw/src/spatz_controller.sv
     # Level 5

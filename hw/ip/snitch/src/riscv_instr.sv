@@ -621,6 +621,29 @@ package riscv_instr;
   localparam [31:0] WFI                = 32'b00010000010100000000000001110011;
   localparam [31:0] XOR                = 32'b0000000??????????100?????0110011;
   localparam [31:0] XORI               = 32'b?????????????????100?????0010011;
+`ifdef VME
+  localparam logic [31:0] MSETTN             = 32'b100010000000?????111?????1010111;
+  localparam logic [31:0] MSETTM             = 32'b100010000001?????111?????1010111;
+  localparam logic [31:0] MSETTK             = 32'b100010000010?????111?????1010111;
+  localparam logic [31:0] MSETMTYPEI         = 32'b100?100??100000??111000001010111;
+  localparam logic [31:0] MSETMTYPE          = 32'b1000010??????????111000001010111;
+  localparam logic [31:0] VTFMM_TVV          = 32'b1111001??????????001???001110111;
+  localparam logic [31:0] VTFMM_ALT_TVV      = 32'b1111001??????????001???011110111;
+  localparam logic [31:0] VTMMU_TVV          = 32'b1111001??????????000???001110111;
+  localparam logic [31:0] VTMMS_TVV          = 32'b1111001??????????000???011110111;
+  localparam logic [31:0] VTLE8              = 32'b0001001??????????111000000000111;
+  localparam logic [31:0] VTLE16             = 32'b0011001??????????111000000000111;
+  localparam logic [31:0] VTLE32             = 32'b0101001??????????111000000000111;
+  localparam logic [31:0] VTLE64             = 32'b0111001??????????111000000000111;
+  localparam logic [31:0] VTSE8              = 32'b0001001??????????111000000100111;
+  localparam logic [31:0] VTSE16             = 32'b0011001??????????111000000100111;
+  localparam logic [31:0] VTSE32             = 32'b0101001??????????111000000100111;
+  localparam logic [31:0] VTSE64             = 32'b0111001??????????111000000100111;
+  localparam logic [31:0] VTMV_V_T           = 32'b010000111111?????110?????1010111;
+  localparam logic [31:0] VTMV_T_V           = 32'b0101111??????????110000001010111;
+  localparam logic [31:0] VTZERO             = 32'b01000011111000000110????01010111;
+  localparam logic [31:0] VTDISCARD          = 32'b01000011110000000110000001010111;
+`endif
   /* CSR Addresses */
   localparam logic [11:0] CSR_SIEH = 12'h114;
   localparam logic [11:0] CSR_SIPH = 12'h154;
@@ -797,6 +820,9 @@ package riscv_instr;
   localparam logic [11:0] CSR_VL = 12'hc20;
   localparam logic [11:0] CSR_VTYPE = 12'hc21;
   localparam logic [11:0] CSR_VLENB = 12'hc22;
+`ifdef VME
+  localparam logic [11:0] CSR_MTYPE = 12'hc23;
+`endif
   localparam logic [11:0] CSR_SSTATUS = 12'h100;
   localparam logic [11:0] CSR_SIE = 12'h104;
   localparam logic [11:0] CSR_STVEC = 12'h105;
