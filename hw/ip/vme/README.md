@@ -13,6 +13,15 @@ the matching memory configuration. The default configuration uses packed
 FP16 pairs. Leave `VME_IMPLICIT_K_ROWS` undefined for the packed benchmarks.
 Run `make -C hw config` to regenerate the default package.
 
+### Floating-point formats
+
+The Spatz integration supports standard FP16 inputs for widening SDOTP
+and FP32 inputs for FMA. It does not implement alternate input formats.
+Following the [Zvt v0.4 configuration rules](https://github.com/riscv/riscv-isa-manual/blob/7a30fdcd48e54f858543c1bf01d8e1d7f87ffc01/src/unpriv/zvt.adoc#L356-L401),
+an unsupported `altfmt=1` request through `msetmtype` or `msetmtypei`
+sets `vtype.vill`, clears the other `vtype` fields and clears `mtype`.
+A supported configuration clears `vill`. The decoder rejects `vtfmm.alt.tvv`.
+
 ## Parameter model
 
 VME separates parameters according to what they are allowed to change. Values

@@ -2209,19 +2209,15 @@ module spatz_decoder
           spatz_req.op      = VCFG;
           spatz_req.ex_unit = CON;
 
-          // RVV keeps bits above bit 7 reserved even when VME adds altfmt.
-          spatz_req.vtype = '0;
+          // Extract vtype
           if (decoder_req_i.instr[31] == 1'b0) begin // vsetvli
-            {spatz_req.vtype.vill, spatz_req.vtype[7:0]} =
-                {decoder_req_i.instr[30:28] != '0, decoder_req_i.instr[27:20]};
+            spatz_req.vtype = {decoder_req_i.instr[30:28] != '0, decoder_req_i.instr[27:20]};
             spatz_req.rs1   = decoder_req_i.rs1;
           end else if (decoder_req_i.instr[31:30] == 2'b11) begin // vsetivli
-            {spatz_req.vtype.vill, spatz_req.vtype[7:0]} =
-                {decoder_req_i.instr[29:28] != '0, decoder_req_i.instr[27:20]};
+            spatz_req.vtype = {decoder_req_i.instr[29:28] != '0, decoder_req_i.instr[27:20]};
             spatz_req.rs1   = elen_t'(setvl_rs1);
           end else if (decoder_req_i.instr[31:25] == 7'b1000000) begin // vsetvl
-            {spatz_req.vtype.vill, spatz_req.vtype[7:0]} =
-                {decoder_req_i.rs2[31:8] != '0, decoder_req_i.rs2[7:0]}; // reserved bits and vill
+            spatz_req.vtype = {decoder_req_i.rs2[31:8] != '0, decoder_req_i.rs2[7:0]}; // reserved bits and vill
             spatz_req.rs1   = decoder_req_i.rs1;
           end else begin
             illegal_instr = 1'b1;
@@ -2245,9 +2241,8 @@ module spatz_decoder
           spatz_req.use_rd            = 1'b0;
           spatz_req.op_vme.cfg_sel = 2'b00;
           spatz_req.mtype             = mtype_t'(decoder_req_i.rs1);
-          // Register form carries altfmt in vtype bit 8; higher bits are reserved.
-          spatz_req.vtype             = vtype_t'({1'b0, decoder_req_i.rs2[8:0]});
-          spatz_req.vtype.vill        = |decoder_req_i.rs2[$bits(decoder_req_i.rs2)-1:9];
+          // No alternate formats. Bit 8 is reserved as in vsetvl.
+          spatz_req.vtype = {|decoder_req_i.rs2[31:8], decoder_req_i.rs2[7:0]};
         end
 
         riscv_instr::MSETMTYPEI: begin
@@ -2259,7 +2254,7 @@ module spatz_decoder
           spatz_req.mtype.mtwiden     = decoder_req_i.instr[16:15];
           spatz_req.vtype             = '0;
           spatz_req.vtype.vsew        = vew_e'({1'b0, decoder_req_i.instr[24:23]});
-          spatz_req.vtype.altfmt      = decoder_req_i.instr[28];
+          spatz_req.vtype.vill        = decoder_req_i.instr[28]; // Unsupported altfmt
         end
 
         riscv_instr::MSETTN,

@@ -29,14 +29,11 @@ package rvv_pkg;
   } vlmul_e;
 
   typedef struct packed {
-    logic   vill;    // bit[XLEN-1]: illegal flag
-`ifdef VME
-    logic   altfmt;  // bit[8]:      config by msetmtype rs2[8] or msetmtypei instr[28]
-`endif
-    logic   vma;     // bit[7]:      mask-agnostic
-    logic   vta;     // bit[6]:      tail-agnostic
-    vew_e   vsew;    // bits[5:3]:   SEW encoding
-    vlmul_e vlmul;   // bits[2:0]:   LMUL encoding
+    logic   vill;
+    logic   vma;
+    logic   vta;
+    vew_e   vsew;
+    vlmul_e vlmul;
   } vtype_t;
 
   ///////////////

@@ -124,14 +124,16 @@ module spatz_controller
 
   `FF(vstart_q,  vstart_d,  '0)
   `FF(vl_q,      vl_d,      '0)
-`ifdef VME
-  `FF(vtype_q,   vtype_d,   '{vill: 1'b1, altfmt: 1'b0, vsew: EW_8, vlmul: LMUL_1, default: '0})
+  `FF(vtype_q,   vtype_d,   '{vill: 1'b1, vsew: EW_8, vlmul: LMUL_1, default: '0})
+  `FF(vxsat_q,   vxsat_d,   1'b0)
 `ifdef VENTAGLIO
   `FF(vtl_en_q,  vtl_en_d, 1'b0)     // VTL extension enable
   `FF(VTLVreg_q, VTLVreg_d, '0)     // VTL register setting
   `FF(VTL_cfg_q, VTL_cfg_d, '0)
 `endif
 
+
+`ifdef VME
   vlen_t  tn_d, tn_q;         // tn: mirrors vl
   mtype_t mtype_d,  mtype_q;  // mtype CSR: mtwiden + tm + tk
 
@@ -205,23 +207,10 @@ module spatz_controller
   assign mset_kmax = (spatz_req.vtype.vsew == EW_8)  ? 4'd4 :
                      (spatz_req.vtype.vsew == EW_16) ? 4'd2 : 4'd1;
 
-  always_comb begin : proc_vcsr
-    logic [$clog2(MAXVL):0] vlmax;
-
-    vlmax = '0;
-`else
-  `FF(vtype_q,   vtype_d,   '{vill: 1'b1, vsew: EW_8, vlmul: LMUL_1, default: '0})
-  `FF(vxsat_q,   vxsat_d,   1'b0)
-`ifdef VENTAGLIO
-  `FF(vtl_en_q,  vtl_en_d, 1'b0)     // VTL extension enable
-  `FF(VTLVreg_q, VTLVreg_d, '0)     // VTL register setting
-  `FF(VTL_cfg_q, VTL_cfg_d, '0)
 `endif
-
 
   always_comb begin : proc_vcsr
     automatic logic [$clog2(MAXVL):0] vlmax = 0;
-`endif
 
     vstart_d   = vstart_q;
     vl_d       = vl_q;
@@ -320,11 +309,9 @@ module spatz_controller
 
           // msetmtype / msetmtypei: vl = 0, update vtype, calculate matrix LMUL
           2'b00: begin : msetmtype_vcsr
-            // Both configuration forms supply altfmt through the decoded vtype.
-            // Keep it while deriving matrix LMUL and the agnostic policy bits.
             vtype_d = spatz_req.vtype;
             if (!mset_vtype_valid) begin
-              vtype_d = '{vill: 1'b1, altfmt: 1'b0, vsew: EW_8, vlmul: LMUL_1, default: '0};
+              vtype_d = '{vill: 1'b1, vsew: EW_8, vlmul: LMUL_1, default: '0};
             end else if (spatz_req.mtype.mtwiden != 2'b00) begin
               vtype_d.vlmul = mset_lut_entry.vlmul;
               vtype_d.vma   = 1'b1;
@@ -2413,13 +2400,7 @@ module spatz_controller
             riscv_instr::CSR_VSTART: rsp_d.data = elen_t'(vstart_q);
             riscv_instr::CSR_VL    : rsp_d.data = elen_t'(vl_q);
             // vill must be held at XLEN-1 for RVV compliance. Snitch is a 32-bit core
-            riscv_instr::CSR_VTYPE : begin
-              rsp_d.data = elen_t'({vtype_q.vill, 23'b0, vtype_q.vma, vtype_q.vta,
-                                    vtype_q.vsew, vtype_q.vlmul});
-`ifdef VME
-              rsp_d.data[8] = vtype_q.altfmt;
-`endif
-            end
+            riscv_instr::CSR_VTYPE : rsp_d.data = elen_t'({vtype_q.vill, 23'b0, vtype_q.vma, vtype_q.vta, vtype_q.vsew, vtype_q.vlmul});
             riscv_instr::CSR_VLENB : rsp_d.data = elen_t'(VLENB);
 `ifdef VME
             riscv_instr::CSR_MTYPE : rsp_d.data = elen_t'(mtype_q);
