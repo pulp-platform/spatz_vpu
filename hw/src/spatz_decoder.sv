@@ -35,6 +35,12 @@ module spatz_decoder
   // Do we want to reset the current vstart CSR value
   logic reset_vstart;
 
+`ifdef VME
+`ifdef VENTAGLIO
+  $error("VME and Ventaglio cannot share the VLX64/VTLE encoding");
+`endif
+`endif
+
   // New spatz request from decoded instruction
   spatz_req_t spatz_req;
 
@@ -91,64 +97,6 @@ module spatz_decoder
       automatic logic [6:0] opcode = decoder_req_i.instr[6:0];
 
       unique casez (decoder_req_i.instr)
-`ifdef VME
-        // --- Tile load/store (memory ↔ tile accumulators via VME Tile LSU) ---
-        // vtle8/16/32/64 — load from memory into tile
-        riscv_instr::VTLE8,
-        riscv_instr::VTLE16,
-        riscv_instr::VTLE32,
-        riscv_instr::VTLE64: begin
-          spatz_req.op                = VTLE;
-          spatz_req.ex_unit           = VME;
-          spatz_req.rs1               = decoder_req_i.rs1; // base address
-          spatz_req.rs2               = decoder_req_i.rs2; // TSS (Tile Subset Specifier)
-          // instr[11:7] hardwired 0b00000; tile target identified via rs2 (TSS)
-          spatz_req.op_vme.is_load    = 1'b1;
-          spatz_req.op_vme.is_mem     = 1'b1;
-          spatz_req.op_vme.tss.tile_id = mt_t'(decoder_req_i.rs2[30:27]);
-          spatz_req.op_vme.tss.index   = tile_dim_t'(decoder_req_i.rs2[23:0]);
-          spatz_req.op_vme.tss.is_row  = (decoder_req_i.rs2[26:24] == 3'd0);
-          spatz_req.op_vme.tss.tile_valid =
-              (decoder_req_i.rs2[30:27] < NrPhysicalTile) &&
-              (decoder_req_i.rs2[23:0] < TileEdge);
-          spatz_req.op_mem.is_load    = 1'b1;
-          unique case (decoder_req_i.instr[31:29])
-            3'h0: spatz_req.op_mem.ew = EW_8;
-            3'h1: spatz_req.op_mem.ew = EW_16;
-            3'h2: spatz_req.op_mem.ew = EW_32;
-            3'h3: spatz_req.op_mem.ew = EW_64;
-            default: illegal_instr = 1'b1;
-          endcase
-        end
-
-        // vtse8/16/32/64 — store from tile to memory
-        riscv_instr::VTSE8,
-        riscv_instr::VTSE16,
-        riscv_instr::VTSE32,
-        riscv_instr::VTSE64: begin
-          spatz_req.op                = VTSE;
-          spatz_req.ex_unit           = VME;
-          spatz_req.rs1               = decoder_req_i.rs1;
-          spatz_req.rs2               = decoder_req_i.rs2; // TSS (Tile Subset Specifier)
-          // instr[11:7] hardwired 0b00000; tile source identified via rs2 (TSS)
-          spatz_req.op_vme.is_mem     = 1'b1;
-          spatz_req.op_vme.tss.tile_id = mt_t'(decoder_req_i.rs2[30:27]);
-          spatz_req.op_vme.tss.index   = tile_dim_t'(decoder_req_i.rs2[23:0]);
-          // rs2[26:24]: 0 = one row, 1 = one column.
-          spatz_req.op_vme.tss.is_row = (decoder_req_i.rs2[26:24] == 3'd0);
-          spatz_req.op_vme.tss.tile_valid =
-              (decoder_req_i.rs2[30:27] < NrPhysicalTile) &&
-              (decoder_req_i.rs2[23:0] < TileEdge);
-          spatz_req.op_mem.is_load    = 1'b0;
-          unique case (decoder_req_i.instr[31:29])
-            3'h0: spatz_req.op_mem.ew = EW_8;
-            3'h1: spatz_req.op_mem.ew = EW_16;
-            3'h2: spatz_req.op_mem.ew = EW_32;
-            3'h3: spatz_req.op_mem.ew = EW_64;
-            default: illegal_instr = 1'b1;
-          endcase
-        end
-`endif
         // Load and store instructions
         riscv_instr::VLE8_V,
         riscv_instr::VLE16_V,
@@ -157,7 +105,10 @@ module spatz_decoder
         riscv_instr::VLX8_V,
         riscv_instr::VLX16_V,
         riscv_instr::VLX32_V,
+`ifndef VME
+        // VLX64 overlaps VTLE when the tile subset register is x0.
         riscv_instr::VLX64_V,
+`endif
         riscv_instr::VLSE8_V,
         riscv_instr::VLSE16_V,
         riscv_instr::VLSE32_V,
@@ -240,8 +191,10 @@ module spatz_decoder
 
             riscv_instr::VLX8_V,
             riscv_instr::VLX16_V,
-            riscv_instr::VLX32_V,
-            riscv_instr::VLX64_V: begin
+`ifndef VME
+            riscv_instr::VLX64_V,
+`endif
+            riscv_instr::VLX32_V: begin
               spatz_req.op                 = VLX;
               spatz_req.op_mem.is_load     = 1'b1;
               // spatz_req.vd                 = ls_vd;
@@ -2405,6 +2358,63 @@ module spatz_decoder
           spatz_req.ex_unit               = VME;
         end
         // -------------------------------------------------------
+        // --- Tile load/store (memory ↔ tile accumulators via VME Tile LSU) ---
+        // vtle8/16/32/64 — load from memory into tile
+        riscv_instr::VTLE8,
+        riscv_instr::VTLE16,
+        riscv_instr::VTLE32,
+        riscv_instr::VTLE64: begin
+          spatz_req.op                = VTLE;
+          spatz_req.ex_unit           = VME;
+          spatz_req.rs1               = decoder_req_i.rs1; // base address
+          spatz_req.rs2               = decoder_req_i.rs2; // TSS (Tile Subset Specifier)
+          // instr[11:7] hardwired 0b00000; tile target identified via rs2 (TSS)
+          spatz_req.op_vme.is_load    = 1'b1;
+          spatz_req.op_vme.is_mem     = 1'b1;
+          spatz_req.op_vme.tss.tile_id = mt_t'(decoder_req_i.rs2[30:27]);
+          spatz_req.op_vme.tss.index   = tile_dim_t'(decoder_req_i.rs2[23:0]);
+          spatz_req.op_vme.tss.is_row  = (decoder_req_i.rs2[26:24] == 3'd0);
+          spatz_req.op_vme.tss.tile_valid =
+              (decoder_req_i.rs2[30:27] < NrPhysicalTile) &&
+              (decoder_req_i.rs2[23:0] < TileEdge);
+          spatz_req.op_mem.is_load    = 1'b1;
+          unique case (decoder_req_i.instr[31:29])
+            3'h0: spatz_req.op_mem.ew = EW_8;
+            3'h1: spatz_req.op_mem.ew = EW_16;
+            3'h2: spatz_req.op_mem.ew = EW_32;
+            3'h3: spatz_req.op_mem.ew = EW_64;
+            default: illegal_instr = 1'b1;
+          endcase
+        end
+
+        // vtse8/16/32/64 — store from tile to memory
+        riscv_instr::VTSE8,
+        riscv_instr::VTSE16,
+        riscv_instr::VTSE32,
+        riscv_instr::VTSE64: begin
+          spatz_req.op                = VTSE;
+          spatz_req.ex_unit           = VME;
+          spatz_req.rs1               = decoder_req_i.rs1;
+          spatz_req.rs2               = decoder_req_i.rs2; // TSS (Tile Subset Specifier)
+          // instr[11:7] hardwired 0b00000; tile source identified via rs2 (TSS)
+          spatz_req.op_vme.is_mem     = 1'b1;
+          spatz_req.op_vme.tss.tile_id = mt_t'(decoder_req_i.rs2[30:27]);
+          spatz_req.op_vme.tss.index   = tile_dim_t'(decoder_req_i.rs2[23:0]);
+          // rs2[26:24]: 0 = one row, 1 = one column.
+          spatz_req.op_vme.tss.is_row = (decoder_req_i.rs2[26:24] == 3'd0);
+          spatz_req.op_vme.tss.tile_valid =
+              (decoder_req_i.rs2[30:27] < NrPhysicalTile) &&
+              (decoder_req_i.rs2[23:0] < TileEdge);
+          spatz_req.op_mem.is_load    = 1'b0;
+          unique case (decoder_req_i.instr[31:29])
+            3'h0: spatz_req.op_mem.ew = EW_8;
+            3'h1: spatz_req.op_mem.ew = EW_16;
+            3'h2: spatz_req.op_mem.ew = EW_32;
+            3'h3: spatz_req.op_mem.ew = EW_64;
+            default: illegal_instr = 1'b1;
+          endcase
+        end
+
         // end of VME
         // -------------------------------------------------------
 `endif
