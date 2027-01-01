@@ -2413,7 +2413,13 @@ module spatz_controller
             riscv_instr::CSR_VSTART: rsp_d.data = elen_t'(vstart_q);
             riscv_instr::CSR_VL    : rsp_d.data = elen_t'(vl_q);
             // vill must be held at XLEN-1 for RVV compliance. Snitch is a 32-bit core
-            riscv_instr::CSR_VTYPE : rsp_d.data = elen_t'({vtype_q.vill, 23'b0, vtype_q.vma, vtype_q.vta, vtype_q.vsew, vtype_q.vlmul});
+            riscv_instr::CSR_VTYPE : begin
+              rsp_d.data = elen_t'({vtype_q.vill, 23'b0, vtype_q.vma, vtype_q.vta,
+                                    vtype_q.vsew, vtype_q.vlmul});
+`ifdef VME
+              rsp_d.data[8] = vtype_q.altfmt;
+`endif
+            end
             riscv_instr::CSR_VLENB : rsp_d.data = elen_t'(VLENB);
 `ifdef VME
             riscv_instr::CSR_MTYPE : rsp_d.data = elen_t'(mtype_q);
